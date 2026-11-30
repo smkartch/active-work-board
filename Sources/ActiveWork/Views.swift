@@ -1,0 +1,423 @@
+import SwiftUI
+
+enum Tab: String, CaseIterable { case now = "Now", review = "To review", queue = "Queue" }
+
+struct ContentView: View {
+    @EnvironmentObject var store: Store
+    @AppStorage("tab") private var tabRaw = Tab.now.rawValue
+    private var tab: Tab { Tab(rawValue: tabRaw) ?? .now }
+
+    var body: some View {
+        let s = store.snapshot
+        let needs = Board.needs(s)
+        VStack(alignment: .leading, spacing: 0) {
+            header(needs: needs, s: s)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    switch tab {
+                    case .now: NowView(needs: needs, goToReview: { tabRaw = Tab.review.rawValue })
+                    case .review: ReviewView()
+                    case .queue: QueueView()
+                    }
+                    if !s.problems.isEmpty {
+                        Text("Some files could not be read: " + s.problems.joined(separator: "; "))
+                            .font(.caption).foregroundStyle(Theme.warn)
+                    }
+                }
+                .padding(.horizontal, 24).padding(.vertical, 20)
+                .frame(maxWidth: 820, alignment: .leading)
+                .frame(maxWidth: .infinity)
+            }
+        }
+        .background(Theme.bg)
+        .foregroundStyle(Theme.ink)
+    }
+
+    @ViewBuilder func header(needs: [Need], s: Snapshot) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 14) {
+                Circle().trim(from: 0.04, to: 0.93)
+                    .stroke(Theme.accent.opacity(0.85), style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                    .rotationEffect(.degrees(-70))
+                    .frame(width: 34, height: 34)
+                Text("Active Work").font(.system(size: 28, weight: .regular))
+                Spacer()
+            }
+            HStack(spacing: 22) {
+                stat(needs.count, "need you", needs.isEmpty ? Theme.ok : Theme.accent)
+                stat(Board.running(s).count, "agents running", Theme.info)
+                stat(s.queue.filter { $0.status == "ready" }.count, "ready for tonight", Theme.ok)
+                stat(s.work.filter { $0.lane == "active" }.count, "active tasks", Theme.ink)
+            }
+            Picker("", selection: $tabRaw) {
+                ForEach(Tab.allCases, id: \.self) { t in
+                    Text(t == .now && !needs.isEmpty ? "Now (\(needs.count))" : t.rawValue).tag(t.rawValue)
+                }
+            }
+            .pickerStyle(.segmented).labelsHidden().frame(maxWidth: 360)
+        }
+        .padding(.horizontal, 24).padding(.top, 20).padding(.bottom, 12)
+        .frame(maxWidth: 820, alignment: .leading)
+        .frame(maxWidth: .infinity)
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
+    }
+
+    func stat(_ n: Int, _ label: String, _ color: Color) -> some View {
+        HStack(spacing: 4) {
+            Text("\(n)").font(.system(size: 15, weight: .semibold)).monospacedDigit().foregroundStyle(color)
+            Text(label).font(.system(size: 13)).foregroundStyle(Theme.muted)
+        }
+    }
+}
+
+// MARK: Sections that fold
+
+struct FoldSection<Content: View>: View {
+    let key: String
+    let title: String
+    let count: Int
+    var sub: String = ""
+    @AppStorage("collapsed") private var collapsed = ""
+    @ViewBuilder var content: Content
+
+    var isOpen: Bool { !collapsed.split(separator: ",").map(String.init).contains(key) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button {
+                var set = Set(collapsed.split(separator: ",").map(String.init))
+                if set.contains(key) { set.remove(key) } else { set.insert(key) }
+                collapsed = set.sorted().joined(separator: ",")
+            } label: {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
+                        .rotationEffect(.degrees(isOpen ? 0 : -90))
+                    Text(title.uppercased()).font(.system(size: 11, weight: .semibold)).kerning(0.9)
+                    Text("\(count)").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.ink)
+                    if !sub.isEmpty { Text("— " + sub).font(.system(size: 12)) }
+                }
+                .foregroundStyle(Theme.muted)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if isOpen { content }
+        }
+    }
+}
+
+// MARK: Now
+
+struct NowView: View {
+    @EnvironmentObject var store: Store
+    let needs: [Need]
+    let goToReview: () -> Void
+
+    var body: some View {
+        let s = store.snapshot
+        VStack(alignment: .leading, spacing: 22) {
+            FoldSection(key: "needs", title: "Needs you", count: needs.count) {
+                if needs.isEmpty {
+                    Text("All is calm. Nothing needs you right now.")
+                        .foregroundStyle(Theme.accent).padding(16)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Theme.sunk, in: RoundedRectangle(cornerRadius: 14))
+                } else {
+                    ForEach(needs) { n in NeedRow(need: n, goToReview: goToReview) }
+                }
+            }
+            let running = Board.running(s)
+            FoldSection(key: "running", title: "Agents running", count: running.count) {
+                if running.isEmpty {
+                    Text("No agents are running. The night run starts at 1:00 AM on weekdays.").font(.callout).foregroundStyle(Theme.muted)
+                } else {
+                    ForEach(running) { q in QueueRowView(row: q) }
+                }
+            }
+            if s.work.isEmpty {
+                Card { Text("No tasks synced yet. The status sync fills this list from ClickUp each hour.").foregroundStyle(Theme.muted) }
+            }
+            ForEach(Board.lanes, id: \.key) { lane in
+                let rows = s.work.filter { ($0.lane ?? "active") == lane.key }
+                if !rows.isEmpty {
+                    FoldSection(key: "lane-" + lane.key, title: lane.title, count: rows.count, sub: lane.sub) {
+                        ForEach(rows) { w in WorkRow(task: w) }
+                    }
+                }
+            }
+            if let t = store.lastLoad {
+                Text("Read from ~/.claude/overnight at \(t.formatted(date: .omitted, time: .shortened)).").font(.caption).foregroundStyle(Theme.muted)
+            }
+        }
+    }
+}
+
+struct NeedRow: View {
+    @EnvironmentObject var store: Store
+    let need: Need
+    let goToReview: () -> Void
+    @StateObject private var ui = Flag()
+
+    var tone: Color { need.tone == .bad ? Theme.bad : need.tone == .warn ? Theme.warn : Theme.accent }
+
+    var body: some View {
+        Card(stripe: tone) {
+            HStack(alignment: .top) {
+                TaskTitle(name: need.name, url: need.url)
+                Spacer(minLength: 12)
+                HStack(spacing: 8) {
+                    if let id = need.refineTaskId {
+                        Button("Refine in Claude") { store.openRefine(id) }.buttonStyle(PrimaryButton())
+                        Button(ui.on ? "Copied" : "Copy") {
+                            store.copy("/refine " + id); ui.on = true
+                            let flag = ui
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { flag.on = false }
+                        }.buttonStyle(QuietButton())
+                    }
+                    if let u = need.openUrl { Button("Open link") { store.open(u) }.buttonStyle(PrimaryButton()) }
+                    if need.goToReview { Button("Review →") { goToReview() }.buttonStyle(QuietButton()) }
+                }
+            }
+            Text(need.what).font(.callout).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+struct TaskTitle: View {
+    @EnvironmentObject var store: Store
+    let name: String
+    let url: String?
+    var body: some View {
+        if let url, url.hasPrefix("https://") {
+            Button { store.open(url) } label: {
+                Text(name).font(.system(size: 14, weight: .semibold)).multilineTextAlignment(.leading)
+            }.buttonStyle(.plain).help(url)
+        } else {
+            Text(name).font(.system(size: 14, weight: .semibold))
+        }
+    }
+}
+
+struct WorkRow: View {
+    let task: WorkTask
+    var body: some View {
+        let quiet = task.lane == "parked" || task.lane == "watching"
+        Card(stripe: Theme.lane(task.lane), quiet: quiet) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 2) {
+                    TaskTitle(name: task.taskName ?? task.taskId, url: task.taskUrl)
+                    Text(task.taskId).font(.system(size: 11, design: .monospaced)).foregroundStyle(Theme.muted)
+                }
+                Spacer()
+                if let st = task.clickupStatus, !st.isEmpty { Pill(text: st, color: Theme.status(st)) }
+            }
+            if let b = task.blockedBy, !b.isEmpty { Text(b).font(.callout).foregroundStyle(Theme.bad) }
+            if let a = task.agent, !a.isEmpty { Text("Agent: " + a).font(.callout).foregroundStyle(Theme.info) }
+            if let n = task.note, !n.isEmpty { Text(n).font(.callout).foregroundStyle(Theme.muted) }
+        }
+    }
+}
+
+// MARK: Queue
+
+struct QueueRowView: View {
+    let row: QueueRow
+    var body: some View {
+        Card {
+            HStack(alignment: .top, spacing: 12) {
+                Text(row.position.map(String.init) ?? "–").font(.system(size: 15, weight: .semibold)).monospacedDigit()
+                    .foregroundStyle(row.status == "ready" ? Theme.accent : Theme.muted).frame(width: 24, alignment: .leading)
+                VStack(alignment: .leading, spacing: 2) {
+                    TaskTitle(name: row.taskName, url: row.taskUrl)
+                    let spec = [row.repo, row.size, row.mode, [row.model, row.effort.map { $0 + " effort" }].compactMap { $0 }.joined(separator: " ")]
+                        .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+                    if !spec.isEmpty { Text(spec).font(.system(size: 11, design: .monospaced)).foregroundStyle(Theme.muted) }
+                    if let q = row.openQuestions.first, row.status != "ready", row.status != "done" {
+                        Text("Open question: " + q).font(.callout).foregroundStyle(Theme.muted).lineLimit(3)
+                    }
+                }
+                Spacer()
+                Pill(text: label(row.status), color: Theme.status(row.status))
+            }
+        }
+    }
+    func label(_ s: String) -> String {
+        ["ready": "Ready", "taken": "Running", "draft": "Draft", "parked": "Parked", "done": "Done", "missing": "No brief"][s] ?? s
+    }
+}
+
+struct QueueView: View {
+    @EnvironmentObject var store: Store
+    var body: some View {
+        let q = store.snapshot.queue
+        VStack(alignment: .leading, spacing: 22) {
+            Text("The night run takes the ready tasks from the top. To add tasks or answer open questions, run /refine in Claude.")
+                .font(.callout).foregroundStyle(Theme.muted)
+            if q.isEmpty { Card { Text("The queue is empty.").foregroundStyle(Theme.muted) } }
+            group("next", "Next night run", q.filter { $0.status == "ready" })
+            group("run", "Running now", q.filter { $0.status == "taken" })
+            group("wait", "Waiting", q.filter { ["draft", "parked", "missing"].contains($0.status) })
+            group("done", "Done", q.filter { $0.status == "done" })
+        }
+    }
+    @ViewBuilder func group(_ key: String, _ title: String, _ rows: [QueueRow]) -> some View {
+        if !rows.isEmpty {
+            FoldSection(key: "queue-" + key, title: title, count: rows.count) { ForEach(rows) { QueueRowView(row: $0) } }
+        }
+    }
+}
+
+// MARK: To review
+
+struct ReviewView: View {
+    @EnvironmentObject var store: Store
+    @AppStorage("reviewFilter") private var filter = "new"
+    static let filters: [(String, String)] = [("new", "To review"), ("needs-work", "Needs work"), ("approved", "Approved"), ("on-hold", "On hold"), ("rejected", "Rejected"), ("all", "All")]
+
+    var body: some View {
+        let items = store.snapshot.items
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 6) {
+                ForEach(Self.filters, id: \.0) { f in
+                    let n = f.0 == "all" ? items.count : items.filter { $0.state == f.0 }.count
+                    Button { filter = f.0 } label: {
+                        Text("\(f.1) \(n)").font(.system(size: 12, weight: .medium))
+                            .padding(.horizontal, 11).padding(.vertical, 4)
+                            .foregroundStyle(filter == f.0 ? Theme.bg : Theme.muted)
+                            .background(filter == f.0 ? Theme.accent : Color.clear, in: Capsule())
+                            .overlay(Capsule().stroke(filter == f.0 ? Theme.accent : Theme.line, lineWidth: 1))
+                    }.buttonStyle(.plain)
+                }
+            }
+            let shown = items.filter { filter == "all" || $0.state == filter }
+            if shown.isEmpty {
+                Card { Text(filter == "new" ? "You reviewed everything. New items appear after the next run." : "No items have this status.").foregroundStyle(Theme.muted) }
+            }
+            ForEach(shown) { ItemCard(row: $0) }
+        }
+    }
+}
+
+struct ItemCard: View {
+    @EnvironmentObject var store: Store
+    let row: ItemRow
+    @StateObject private var ui = ItemUI()
+
+    var body: some View {
+        let i = row.item
+        Card {
+            Button { ui.open.toggle() } label: {
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(i.taskName ?? i.taskId ?? row.id).font(.system(size: 14, weight: .semibold)).multilineTextAlignment(.leading)
+                        Text([i.repo, i.branch, i.runDate].compactMap { $0 }.joined(separator: " · "))
+                            .font(.system(size: 11, design: .monospaced)).foregroundStyle(Theme.muted)
+                    }
+                    Spacer()
+                    HStack(spacing: 6) {
+                        if let k = i.kind { Pill(text: k == "proposal" ? "Proposal only" : "Code change", color: Theme.info) }
+                        if let v = i.verdict { Pill(text: verdictLabel(v), color: v == "ready" ? Theme.ok : v == "needs-changes" ? Theme.warn : Theme.bad) }
+                        if row.state != "new" { Pill(text: decisionLabel(row.state), color: decisionColor(row.state)) }
+                        if let s = i.shipStatus { Pill(text: shipLabel(s), color: s == "failed" ? Theme.bad : Theme.accent) }
+                    }
+                }
+                .contentShape(Rectangle())
+            }.buttonStyle(.plain)
+            if !ui.open, let s = i.summary { Text(s).font(.callout).foregroundStyle(Theme.muted).lineLimit(2) }
+            if ui.open { detail(i) }
+        }
+        .opacity(row.state == "new" ? 1 : 0.85)
+    }
+
+    @ViewBuilder func detail(_ i: Item) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Divider()
+            if let s = i.summary { section("Summary") { Text(s).textSelection(.enabled) } }
+            if let pr = i.prUrl {
+                section("Pull request") {
+                    Button(pr) { store.open(pr) }.buttonStyle(.plain).foregroundStyle(Theme.accent)
+                    if let n = i.shipNote, !n.isEmpty { Text(n).font(.callout).foregroundStyle(Theme.muted) }
+                }
+            } else if let n = i.shipNote, !n.isEmpty { section("Ship note") { Text(n).font(.callout) } }
+            section("Where") {
+                copyLine("Branch", i.branch)
+                copyLine("Worktree", i.worktree)
+                copyLine("Proposal file", i.proposalPath)
+                if let url = i.taskUrl { Button("Open the ClickUp task") { store.open(url) }.buttonStyle(.plain).foregroundStyle(Theme.accent) }
+            }
+            section("Reviewer findings") {
+                let f = i.findings ?? []
+                if f.isEmpty {
+                    Text(i.verdict == "ready" ? "No open findings. The reviewer passed this change." : "No findings recorded.").font(.callout).foregroundStyle(Theme.muted)
+                }
+                ForEach(Array(f.enumerated()), id: \.offset) { _, x in
+                    HStack(alignment: .top, spacing: 8) {
+                        Pill(text: x.severity ?? "note", color: x.severity == "high" ? Theme.bad : x.severity == "medium" ? Theme.warn : Theme.info)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(x.location ?? "").font(.system(size: 11, design: .monospaced)).foregroundStyle(Theme.muted)
+                            Text(x.problem ?? "").font(.callout)
+                        }
+                    }
+                    .padding(10).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Theme.sunk, in: RoundedRectangle(cornerRadius: 8))
+                }
+            }
+            if let p = i.proposal, !p.isEmpty {
+                section("Proposal") {
+                    ScrollView {
+                        Text((try? AttributedString(markdown: p, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(p))
+                            .font(.callout).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(maxHeight: 420).padding(12).background(Theme.sunk, in: RoundedRectangle(cornerRadius: 8))
+                }
+            }
+            section("Your decision") {
+                Text("Your note. The next night run reads it for “Needs work”. “Approve” lets the shipper push the branch and open a draft PR within the hour. “On hold” keeps the work, and the agents leave it alone.")
+                    .font(.caption).foregroundStyle(Theme.muted)
+                TextEditor(text: $ui.note)
+                    .font(.callout).scrollContentBackground(.hidden)
+                    .frame(minHeight: 60).padding(6)
+                    .background(Theme.bg, in: RoundedRectangle(cornerRadius: 8))
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.line))
+                    .onAppear { if !ui.loaded { ui.note = row.decision?.note ?? ""; ui.loaded = true } }
+                HStack(spacing: 8) {
+                    Button("Approve") { store.decide(row, "approved", note: ui.note) }.buttonStyle(PrimaryButton(color: Theme.ok))
+                    Button("Needs work") { store.decide(row, "needs-work", note: ui.note) }.buttonStyle(QuietButton(color: Theme.warn))
+                    Button("On hold") { store.decide(row, "on-hold", note: ui.note) }.buttonStyle(QuietButton(color: Theme.info))
+                    Button("Reject") { store.decide(row, "rejected", note: ui.note) }.buttonStyle(QuietButton(color: Theme.bad))
+                    if row.state != "new" { Button("Move back to review") { store.decide(row, "new", note: ui.note) }.buttonStyle(QuietButton(color: Theme.muted)) }
+                    if let f = store.flash[row.id] { Text(f).font(.caption).foregroundStyle(Theme.muted) }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder func section<C: View>(_ title: String, @ViewBuilder _ c: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title.uppercased()).font(.system(size: 10, weight: .semibold)).kerning(0.9).foregroundStyle(Theme.muted)
+            c()
+        }
+    }
+
+    @ViewBuilder func copyLine(_ label: String, _ value: String?) -> some View {
+        if let value, !value.isEmpty {
+            HStack(spacing: 8) {
+                Text(label).font(.caption).foregroundStyle(Theme.muted).frame(width: 90, alignment: .leading)
+                Text(value).font(.system(size: 11, design: .monospaced)).textSelection(.enabled).lineLimit(2)
+                Button("Copy") { store.copy(value) }.buttonStyle(.plain).font(.caption).foregroundStyle(Theme.accent)
+            }
+        }
+    }
+
+    func verdictLabel(_ v: String) -> String { ["ready": "Reviewer: ready", "needs-changes": "Open findings", "stuck": "Stuck", "failed": "Run failed"][v] ?? v }
+    func decisionLabel(_ d: String) -> String { ["approved": "Approved", "needs-work": "Needs work", "on-hold": "On hold", "rejected": "Rejected"][d] ?? d }
+    func decisionColor(_ d: String) -> Color { ["approved": Theme.ok, "needs-work": Theme.warn, "on-hold": Theme.info, "rejected": Theme.bad][d] ?? Theme.muted }
+    func shipLabel(_ s: String) -> String { ["pr-open": "Draft PR open", "pr-link": "PR link ready", "failed": "Ship failed", "not-needed": "No PR needed"][s] ?? s }
+}
+
+/// View state held in objects, because the command line tools lack the SwiftUI @State macro plugin.
+final class Flag: ObservableObject { @Published var on = false }
+final class ItemUI: ObservableObject {
+    @Published var open = false
+    @Published var note = ""
+    @Published var loaded = false
+}

@@ -1,0 +1,762 @@
+<title>Active Work</title>
+<script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access"]}</script>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500&family=Figtree:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.6/purify.min.js"></script>
+<style>
+/* Layout: one narrow reading column on cream; three views (Now, To review, Queue) behind a sticky switcher. Scandinavian calm: cream, sand, oak and walnut, a touch of sage only for "good"; soft cards, lots of air. */
+:root {
+  --bg: #e4ddcf;        /* muted cream, easy on dark-mode eyes */
+  --surface: #d3dac4;   /* dusty sage: the task cards */
+  --sunk: #c7cfb6;      /* deeper sage, for panels inside a card */
+  --ink: #332b23;       /* dark walnut */
+  --muted: #6b6253;     /* driftwood */
+  --line: #c2c9b0;
+  --accent: #7a5a40;    /* walnut */
+  --clay: #9c7756;      /* oak */
+  --sand: #b49a74;      /* sand */
+  --ok: #4d6740;        /* forest green, for good states */
+  --warn: #9e7238;      /* honey */
+  --bad: #9c5546;       /* terracotta rose */
+  --info: #5f6d6e;      /* stone */
+  --shadow: 0 1px 2px rgba(60, 45, 28, 0.06), 0 6px 16px rgba(60, 45, 28, 0.07);
+  --font-display: "Jost", "Futura", "Avenir Next", "Segoe UI", system-ui, sans-serif;
+  --font-body: "Figtree", "Avenir Next", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+/* One light look on purpose: the cream page shows in light and dark mode alike. */
+:root { color-scheme: light; }
+
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--ink);
+  font: 15px/1.55 var(--font-body);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
+.wrap { max-width: 820px; margin: 0 auto; padding-block: 48px 80px; display: grid; gap: 24px; }
+
+header { display: grid; gap: 8px; }
+.brand { display: flex; align-items: center; gap: 14px; }
+.enso { width: 44px; height: 44px; flex: none; color: var(--accent); }
+h1 { font: 400 2.2rem/1.15 var(--font-display); letter-spacing: 0.01em; margin: 0; text-wrap: balance; }
+.lede { color: var(--muted); margin: 0; max-width: 60ch; }
+.stats { display: flex; flex-wrap: wrap; gap: 8px 22px; margin-top: 10px; font-size: 0.9rem; color: var(--muted); }
+.stats b { color: var(--ink); font: 600 1.05rem var(--font-body); font-variant-numeric: tabular-nums; margin-right: 4px; }
+.stats .hot b { color: var(--accent); }
+.stats .bad b { color: var(--bad); }
+.stats .ok b { color: var(--ok); }
+.stats .info b { color: var(--info); }
+
+.top {
+  position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5;
+  background: var(--bg); padding-block: 8px; border-bottom: 1px solid var(--line);
+  display: grid; gap: 10px;
+}
+.views { display: flex; flex-wrap: wrap; gap: 4px; }
+.view {
+  font: 600 1rem var(--font-display); color: var(--muted); background: none; cursor: pointer;
+  border: 0; border-bottom: 2px solid transparent; padding: 4px 2px 6px; margin-right: 18px;
+}
+.view:hover { color: var(--ink); }
+.view[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+.view .n { font: 500 0.8rem var(--font-body); font-variant-numeric: tabular-nums; color: var(--muted); margin-left: 6px; }
+.view .n.hot { color: var(--accent); }
+.bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.tab {
+  font: 500 0.88rem var(--font-body); color: var(--muted); background: transparent;
+  border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; cursor: pointer;
+}
+.tab:hover { color: var(--ink); border-color: var(--muted); }
+.tab[aria-pressed="true"] { color: var(--surface); background: var(--accent); border-color: var(--accent); }
+.tab .n { font-variant-numeric: tabular-nums; opacity: 0.75; margin-left: 4px; }
+.search {
+  margin-left: auto; min-width: 0; flex: 0 1 220px;
+  font: 0.9rem var(--font-body); color: var(--ink); background: var(--surface);
+  border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px;
+}
+.hint { font-size: 0.85rem; color: var(--muted); margin: 0; }
+.hint code { font: 0.85em var(--font-mono); color: var(--ink); }
+
+#list { display: grid; gap: 22px; }
+.group { display: grid; gap: 10px; }
+.group h2 {
+  font: 600 0.75rem var(--font-body); text-transform: uppercase; letter-spacing: 0.08em;
+  color: var(--muted); margin: 8px 0 0;
+}
+.group h2 .sub { text-transform: none; letter-spacing: 0; font-weight: 400; margin-left: 6px; }
+.group h2 .cnt { font-variant-numeric: tabular-nums; margin-left: 6px; color: var(--ink); }
+.fold {
+  font: inherit; color: inherit; letter-spacing: inherit; text-transform: inherit; text-align: left;
+  background: none; border: 0; padding: 2px 0; cursor: pointer; display: inline-flex; align-items: baseline; flex-wrap: wrap;
+}
+.fold:hover { color: var(--ink); }
+.fold .chev { display: inline-block; width: 0.9em; margin-right: 4px; transition: transform 0.15s; }
+.fold .chev::before { content: "▾"; }
+.fold[aria-expanded="false"] .chev { transform: rotate(-90deg); }
+.item { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.item.decided { opacity: 0.78; }
+.head {
+  width: 100%; text-align: left; background: none; border: 0; color: inherit; font: inherit; cursor: pointer;
+  display: grid; grid-template-columns: 1fr auto; gap: 6px 14px; padding: 14px 16px;
+}
+.head:hover { background: var(--sunk); }
+.head > * { min-width: 0; }
+.title { font: 600 1rem/1.35 var(--font-body); overflow-wrap: anywhere; }
+.where { font: 0.8rem var(--font-mono); color: var(--muted); overflow-wrap: anywhere; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; align-items: start; }
+.sum { grid-column: 1 / -1; color: var(--muted); font-size: 0.92rem; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.item.open .sum { display: none; }
+
+.pill {
+  display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+  font: 500 0.75rem var(--font-body); padding: 2px 9px; border-radius: 999px;
+  color: var(--c, var(--muted)); background: color-mix(in srgb, var(--c, var(--muted)) 13%, transparent);
+}
+.pill::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.pill.plain::before { display: none; }
+.pill.ok { --c: var(--ok); } .pill.warn { --c: var(--warn); } .pill.bad { --c: var(--bad); }
+.pill.info { --c: var(--info); } .pill.acc { --c: var(--accent); }
+
+.body { border-top: 1px solid var(--line); padding: 16px; display: grid; gap: 18px; }
+.body h3 { font: 600 0.75rem var(--font-body); text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 0 0 6px; }
+.body p { margin: 0; max-width: 68ch; }
+.body section > p + p { margin-top: 4px; }
+.body section a { color: var(--accent); overflow-wrap: anywhere; }
+.meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px 18px; margin: 0; }
+.meta div { min-width: 0; }
+.meta dt { font-size: 0.75rem; color: var(--muted); }
+.meta dd { margin: 0; font: 0.85rem var(--font-mono); overflow-wrap: anywhere; display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+.meta a { color: var(--accent); }
+.copy { font: 500 0.72rem var(--font-body); color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; }
+.copy:hover { text-decoration: underline; }
+
+.findings { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.findings li { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; padding: 10px 12px; background: var(--sunk); border-radius: 8px; }
+.findings li > * { min-width: 0; }
+.findings .loc { font: 0.8rem var(--font-mono); color: var(--muted); overflow-wrap: anywhere; }
+.findings .txt { grid-column: 2; }
+.none { color: var(--muted); font-size: 0.9rem; }
+
+.proposal { background: var(--sunk); border-radius: 8px; padding: 4px 16px; max-height: 520px; overflow: auto; font-size: 0.92rem; }
+.proposal h1, .proposal h2, .proposal h3, .proposal h4 { font-family: var(--font-display); text-transform: none; letter-spacing: 0; color: var(--ink); margin: 16px 0 6px; }
+.proposal h1 { font-size: 1.3rem; } .proposal h2 { font-size: 1.1rem; } .proposal h3, .proposal h4 { font-size: 1rem; }
+.proposal pre { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 10px; overflow-x: auto; }
+.proposal code { font: 0.85em var(--font-mono); }
+.proposal p, .proposal li { max-width: 72ch; }
+.proposal a { color: var(--accent); }
+.proposal table { border-collapse: collapse; display: block; overflow-x: auto; }
+.proposal td, .proposal th { border: 1px solid var(--line); padding: 4px 8px; }
+.rawmd { white-space: pre-wrap; font: 0.85rem var(--font-mono); margin: 12px 0; }
+
+.decide { display: grid; gap: 10px; border-top: 1px dashed var(--line); padding-top: 16px; }
+.decide label { font-size: 0.85rem; color: var(--muted); }
+.decide textarea {
+  width: 100%; min-height: 72px; resize: vertical; font: 0.92rem/1.5 var(--font-body);
+  color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px;
+}
+.actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.btn {
+  font: 600 0.88rem var(--font-body); border-radius: 8px; padding: 7px 14px; cursor: pointer;
+  border: 1px solid var(--c, var(--line)); color: var(--c, var(--ink)); background: transparent;
+}
+.btn:hover { background: color-mix(in srgb, var(--c, var(--ink)) 10%, transparent); }
+.btn.primary { background: var(--ok); border-color: var(--ok); color: var(--surface); }
+.btn.primary:hover { background: color-mix(in srgb, var(--ok) 85%, var(--ink)); }
+.btn.warn { --c: var(--warn); } .btn.bad { --c: var(--bad); } .btn.quiet { --c: var(--muted); }
+.btn:disabled { opacity: 0.5; cursor: progress; }
+.flash { font-size: 0.85rem; color: var(--muted); }
+.flash.err { color: var(--bad); }
+
+/* Rows for the queue and for tasks. The number in a queue row is the real priority position. */
+.qrow, .wrow {
+  background: var(--surface); border: 1px solid var(--line); border-radius: 14px;
+  display: grid; grid-template-columns: 2.2rem 1fr auto; gap: 4px 12px; padding: 12px 16px; align-items: start;
+}
+.wrow { grid-template-columns: 1fr auto; }
+.qrow > *, .wrow > * { min-width: 0; }
+.qrow .pos { font: 600 1.05rem var(--font-display); color: var(--muted); font-variant-numeric: tabular-nums; padding-top: 1px; }
+.qrow.ready .pos { color: var(--accent); }
+.qrow .title a, .wrow .title a { color: inherit; text-decoration: none; }
+.qrow .title a:hover, .wrow .title a:hover { text-decoration: underline; }
+.qrow .spec, .wrow .spec { font: 0.8rem var(--font-mono); color: var(--muted); overflow-wrap: anywhere; }
+.qrow .block { grid-column: 2 / -1; font-size: 0.9rem; color: var(--muted); }
+.qrow .block b { color: var(--warn); font-weight: 600; }
+.wrow .note { grid-column: 1 / -1; font-size: 0.9rem; color: var(--muted); }
+.wrow .agent { grid-column: 1 / -1; font-size: 0.88rem; color: var(--info); }
+.wrow .waiton { grid-column: 1 / -1; font-size: 0.88rem; color: var(--bad); overflow-wrap: anywhere; }
+.qrow.done { opacity: 0.7; }
+.wrow.parked, .wrow.watching { background: transparent; box-shadow: none; }
+.item, .qrow, .wrow, .need { box-shadow: var(--shadow); border-color: var(--line); }
+.wrow { border-left: 3px solid var(--lane, var(--line)); }
+.wrow.active { --lane: var(--accent); }
+.wrow.blocked { --lane: var(--bad); }
+.wrow.waiting { --lane: var(--sand); }
+.wrow.watching { --lane: var(--info); }
+.wrow.parked { --lane: var(--muted); }
+
+/* "Needs you" rows carry a severity stripe on the left edge. */
+.need {
+  background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--c, var(--accent));
+  border-radius: 14px; padding: 12px 16px; display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: start;
+}
+.need > * { min-width: 0; }
+.need.bad { --c: var(--bad); } .need.warn { --c: var(--warn); } .need.acc { --c: var(--accent); }
+.need .what { font-size: 0.9rem; color: var(--muted); grid-column: 1 / -1; }
+.need .title a { color: inherit; }
+.need .acts { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; justify-content: flex-end; }
+.refine {
+  font: 600 0.85rem var(--font-body); color: var(--surface); background: var(--accent); text-decoration: none;
+  border-radius: 999px; padding: 5px 14px; white-space: nowrap; border: 0; cursor: pointer;
+}
+.refine:hover { background: color-mix(in srgb, var(--accent) 85%, var(--ink)); }
+.go { font: 600 0.85rem var(--font-body); color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; white-space: nowrap; }
+.go:hover { text-decoration: underline; }
+.clear { color: var(--accent); font-size: 0.95rem; margin: 0; padding: 16px 18px; background: var(--sunk); border: 0; border-radius: 14px; }
+
+.empty { background: var(--surface); border: 1px dashed var(--line); border-radius: 14px; padding: 28px 22px; display: grid; gap: 8px; }
+.empty h2 { font: 600 1.15rem var(--font-display); margin: 0; }
+.empty p { margin: 0; color: var(--muted); max-width: 62ch; }
+.empty code { font: 0.85em var(--font-mono); color: var(--ink); }
+.note { font-size: 0.85rem; color: var(--warn); }
+.updated { font-size: 0.8rem; color: var(--muted); margin: 0; }
+
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (max-width: 560px) {
+  h1 { font-size: 1.7rem; }
+  .head { grid-template-columns: 1fr; }
+  .chips { justify-content: flex-start; }
+  .search { margin-left: 0; flex: 1 1 100%; }
+  .qrow { grid-template-columns: 1.8rem 1fr; }
+  .qrow .chips { grid-column: 2; }
+  .wrow, .need { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <svg class="enso" viewBox="0 0 48 48" aria-hidden="true"><path d="M30.5 6.8A18 18 0 1 0 41.6 18" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" opacity="0.85"/></svg>
+      <h1>Active Work</h1>
+    </div>
+    <p class="lede">What needs you, what your agents are tending, and where each task rests. Only you can see this page.</p>
+    <p class="clear" style="color: var(--bad)">This page no longer updates. The board moved to the native Active Work app in ~/Applications on your Mac. What you see here is the state on 30 November 2026.</p>
+    <p class="hint" id="perms" hidden><span id="perms-state"></span> · <button class="copy" type="button" data-perms="1">App permissions</button></p>
+    <div class="stats" id="stats" aria-live="polite"></div>
+  </header>
+
+  <div class="top">
+    <div class="views" role="tablist" aria-label="Views">
+      <button class="view" id="v-now" type="button" role="tab" data-view="now">Now<span class="n" id="n-now"></span></button>
+      <button class="view" id="v-review" type="button" role="tab" data-view="review">To review<span class="n" id="n-review"></span></button>
+      <button class="view" id="v-queue" type="button" role="tab" data-view="queue">Queue<span class="n" id="n-queue"></span></button>
+    </div>
+    <div class="bar" id="reviewbar" hidden>
+      <div class="tabs" id="tabs" role="toolbar" aria-label="Filter results"></div>
+      <input class="search" id="search" type="search" placeholder="Search tasks, repos, branches" aria-label="Search results">
+    </div>
+    <p class="hint" id="queuehint" hidden>The night run takes the ready tasks from the top. To add tasks, change the order or answer open questions, run <code>claude --agent refiner</code>.</p>
+  </div>
+
+  <main id="list" aria-live="polite">
+    <div class="empty"><h2>Loading…</h2></div>
+  </main>
+</div>
+
+<script>
+(() => {
+  const FILTERS = [
+    { key: "review", label: "To review", test: i => (i.decision || "new") === "new" },
+    { key: "needs-work", label: "Needs work", test: i => i.decision === "needs-work" },
+    { key: "approved", label: "Approved", test: i => i.decision === "approved" },
+    { key: "on-hold", label: "On hold", test: i => i.decision === "on-hold" },
+    { key: "rejected", label: "Rejected", test: i => i.decision === "rejected" },
+    { key: "all", label: "All", test: () => true },
+  ];
+  const VERDICT = {
+    "ready": { cls: "ok", label: "Reviewer: ready" },
+    "needs-changes": { cls: "warn", label: "Open findings" },
+    "stuck": { cls: "bad", label: "Stuck" },
+    "failed": { cls: "bad", label: "Run failed" },
+  };
+  const KIND = { "change": { cls: "info", label: "Code change" }, "proposal": { cls: "acc", label: "Proposal only" } };
+  const DECISION = {
+    "approved": { cls: "ok", label: "Approved" },
+    "needs-work": { cls: "warn", label: "Needs work" },
+    "on-hold": { cls: "info", label: "On hold" },
+    "rejected": { cls: "bad", label: "Rejected" },
+  };
+  const SHIP = {
+    "pr-open": { cls: "acc", label: "Draft PR open: add reviewers" },
+    "pr-link": { cls: "acc", label: "PR link ready: create it" },
+    "failed": { cls: "bad", label: "Ship failed" },
+  };
+  const QSTATUS = {
+    "ready": { cls: "ok", label: "Ready" },
+    "taken": { cls: "info", label: "Running" },
+    "draft": { cls: "warn", label: "Draft" },
+    "parked": { cls: "bad", label: "Parked" },
+    "done": { cls: "", label: "Done" },
+  };
+  const QGROUPS = [
+    { key: "next", title: "Next night run", sub: "in priority order", test: q => q.status === "ready" },
+    { key: "running", title: "Running now", sub: "", test: q => q.status === "taken" },
+    { key: "waiting", title: "Waiting", sub: "needs an answer, a person or another task first", test: q => q.status === "draft" || q.status === "parked" },
+    { key: "done", title: "Done", sub: "result is in To review", test: q => q.status === "done" },
+  ];
+  const LANES = [
+    { key: "active", title: "Active", sub: "you are working on these" },
+    { key: "blocked", title: "Blocked", sub: "work stops until something else happens" },
+    { key: "waiting", title: "Waiting on others", sub: "in review, or code complete and waiting to ship" },
+    { key: "watching", title: "Watching", sub: "someone else does the work; you keep track" },
+    { key: "parked", title: "Parked", sub: "on hold or needs refinement; agents skip these" },
+  ];
+  const STATUS_CLS = {
+    "needs refinement": "", "to do": "", "open": "", "in progress": "info", "in review": "acc",
+    "blocked": "bad", "code complete": "ok", "done/live": "ok",
+  };
+  const MODE = { "implement": "implement", "propose-then-implement": "propose, then implement", "propose-only": "proposal only" };
+  const VIEWS = ["now", "review", "queue"];
+  const viewFromHash = () => { const h = location.hash.slice(1); return VIEWS.includes(h) ? h : "now"; };
+
+  const state = {
+    view: viewFromHash(),
+    items: [], queue: [], work: [], filter: "review", query: "", open: new Set(), drafts: {}, saving: new Set(), flash: {},
+    loaded: { items: false, queue: false, work: false }, slow: false, error: null,
+  };
+  try { const f = localStorage.getItem("inbox.filter"); if (FILTERS.some(x => x.key === f)) state.filter = f; } catch (e) {}
+  state.collapsed = new Set();
+  try { const c = JSON.parse(localStorage.getItem("now.collapsed") || "[]"); if (Array.isArray(c)) state.collapsed = new Set(c.map(String)); } catch (e) {}
+  const saveCollapsed = () => { try { localStorage.setItem("now.collapsed", JSON.stringify([...state.collapsed])); } catch (e) {} };
+
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const safeUrl = u => /^https:\/\//i.test(String(u || "")) ? String(u) : "";
+  const nightLabel = d => {
+    if (!d) return "Unknown night";
+    const dt = new Date(d + "T12:00:00");
+    if (isNaN(dt)) return "Night of " + d;
+    return "Night of " + dt.toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" });
+  };
+  const md = text => {
+    if (!text) return "";
+    if (window.marked && window.DOMPurify) { try { return DOMPurify.sanitize(marked.parse(String(text))); } catch (e) {} }
+    return '<pre class="rawmd">' + esc(text) + "</pre>";
+  };
+  const matches = i => !state.query || [i.taskName, i.taskId, i.repo, i.branch, i.summary].join(" ").toLowerCase().includes(state.query);
+  const taskLink = (name, url) => { const u = safeUrl(url); return u ? `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(name)}</a>` : esc(name); };
+  const ago = iso => {
+    const t = Date.parse(iso || ""); if (isNaN(t)) return "";
+    const m = Math.round((Date.now() - t) / 60000);
+    if (m < 2) return "just now"; if (m < 60) return m + " min ago";
+    const h = Math.round(m / 60); if (h < 36) return h + " h ago";
+    return Math.round(h / 24) + " days ago";
+  };
+
+  // In the installed Mac app, "Refine" opens a new Claude Code session in the repos folder with "/refine <id>" typed in.
+  // In a browser the page frame blocks links to the Claude app, so the button copies the command instead.
+  const REPO_FOLDER = "~"; // Retired page. The Mac app reads the real folder from a private settings file.
+  let desktop = null;
+  let fullAccess = "";
+  const canOpen = () => !!(desktop && desktop.childProcess) && fullAccess !== "unavailable" && fullAccess !== "denied";
+  const refineActs = id => {
+    const safe = String(id).replace(/[^A-Za-z0-9_-]/g, "");
+    const cmd = "/refine " + safe;
+    return canOpen()
+      ? `<button class="refine" type="button" data-openrefine="${esc(safe)}" title="Opens a new Claude Code session with ${esc(cmd)} typed in.">Refine in Claude</button><button class="copy" type="button" data-copy="${esc(cmd)}">Copy</button>`
+      : `<button class="refine" type="button" data-copyrefine="${esc(cmd)}" title="Copies ${esc(cmd)}. Paste it into a new Claude Code session.">Copy /refine</button>`;
+  };
+  async function openRefine(id, btn) {
+    const cmd = "/refine " + id;
+    const url = "claude://code/new?q=" + encodeURIComponent(cmd) + "&folder=" + encodeURIComponent(REPO_FOLDER);
+    const label = btn.textContent;
+    const done = (text, ms) => { btn.textContent = text; setTimeout(() => { btn.textContent = label; }, ms || 4000); };
+    const why = err => (String((err && err.message) || err || "unknown error").split(/[\n:]/)[0] || "unknown error").slice(0, 60);
+    btn.textContent = "Opening…";
+    try {
+      // Ask for full access first. The call waits for the person's answer.
+      const perm = await desktop.permissions.state("full-access");
+      if (perm === "prompt") await desktop.permissions.request(["full-access"]);
+      const now = await desktop.permissions.state("full-access");
+      if (now !== "granted") {
+        // No full access: copy the command so the click still helps.
+        try { await navigator.clipboard.writeText(cmd); done("Copied " + cmd + ". Paste it in a new session.", 6000); }
+        catch (e) { done(cmd, 8000); }
+        fullAccess = now; render();
+        return;
+      }
+      // The full path of "open", and one double-quoted URL. The ID holds only letters, digits, "-" and "_",
+      // and encodeURIComponent encodes every quote, "$" and backtick, so nothing in it can become a command.
+      const r = await desktop.childProcess.exec("/usr/bin/open " + JSON.stringify(url), { timeout: 15000 });
+      if (r.code === 0) done("Opened in Claude");
+      else done("Could not open Claude (exit " + r.code + (r.stderr ? ": " + r.stderr.trim().slice(0, 60) : "") + ")", 8000);
+    } catch (err) {
+      done("Could not open Claude (" + why(err) + ")", 8000);
+    }
+  }
+
+  // Everything that waits on the user, most urgent first.
+  function needsList() {
+    const out = [];
+    for (const i of state.items) {
+      if ((i.decision || "new") !== "new") continue;
+      const bad = i.verdict === "stuck" || i.verdict === "failed";
+      out.push({ rank: bad ? 0 : 1, cls: bad ? "bad" : "acc", name: i.taskName || i.taskId, url: i.taskUrl,
+        what: bad ? (VERDICT[i.verdict]?.label || "Problem") + ": decide what to do with this result." : "An agent finished this. Review the result.",
+        go: "review", goLabel: "Review" });
+    }
+    for (const i of state.items) {
+      if (i.decision !== "approved") continue;
+      if (i.shipStatus === "failed") {
+        out.push({ rank: 0, cls: "bad", name: i.taskName || i.taskId, url: i.taskUrl, what: "The shipper could not push this branch. " + (i.shipNote || ""), go: "review", goLabel: "Open" });
+      } else if (i.shipStatus === "pr-link" && !i.prCreated) {
+        out.push({ rank: 1, cls: "acc", name: i.taskName || i.taskId, url: i.taskUrl, what: "The Bitbucket PR link is ready. Open it to create the pull request.", go: "review", goLabel: "Open" });
+      }
+    }
+    for (const w of state.work) {
+      if (w.needsMe) out.push({ rank: 1, cls: "warn", name: w.taskName || w.taskId, url: w.taskUrl, what: w.needsMe,
+        refine: /^Brief:/.test(w.needsMe) ? (w.taskId || w.id) : "" });
+    }
+    // A task with its own "needs you" line on the task list is shown once, not again for its draft brief.
+    const named = new Set(state.work.filter(w => w.needsMe).map(w => w.taskId || w.id));
+    for (const q of state.queue) {
+      if (named.has(q.taskId || q.id)) continue;
+      if (q.status === "draft") out.push({ rank: 2, cls: "warn", name: q.taskName || q.taskId, url: q.taskUrl,
+        what: "The brief has open questions. " + (q.blocker || "Answer them with the refiner."), refine: q.taskId || q.id });
+    }
+    return out.sort((a, b) => a.rank - b.rank);
+  }
+
+  function renderStats() {
+    const fresh = state.items.filter(i => (i.decision || "new") === "new");
+    const needs = needsList();
+    const running = state.queue.filter(q => q.status === "taken");
+    const ready = state.queue.filter(q => q.status === "ready");
+    const active = state.work.filter(w => w.lane === "active");
+    $("stats").innerHTML =
+      `<span class="${needs.length ? "hot" : "ok"}"><b>${needs.length}</b>need you</span>` +
+      `<span class="info"><b>${running.length}</b>agents running</span>` +
+      `<span class="ok"><b>${ready.length}</b>ready for tonight</span>` +
+      `<span><b>${active.length}</b>active tasks</span>`;
+    $("n-now").textContent = needs.length || "";
+    $("n-now").className = "n" + (needs.length ? " hot" : "");
+    $("n-review").textContent = fresh.length;
+    $("n-queue").textContent = state.queue.filter(q => q.status !== "done").length;
+  }
+
+  function renderChrome() {
+    for (const v of VIEWS) $("v-" + v).setAttribute("aria-selected", state.view === v);
+    $("reviewbar").hidden = state.view !== "review";
+    $("queuehint").hidden = state.view !== "queue";
+    $("tabs").innerHTML = FILTERS.map(f => {
+      const n = state.items.filter(f.test).length;
+      return `<button class="tab" type="button" data-filter="${f.key}" aria-pressed="${state.filter === f.key}">${f.label}<span class="n">${n}</span></button>`;
+    }).join("");
+  }
+
+  function renderWrow(w) {
+    const st = String(w.clickupStatus || "").toLowerCase();
+    const cls = STATUS_CLS[st] ?? "";
+    const spec = [w.taskId, w.updatedAt && "synced " + ago(w.updatedAt)].filter(Boolean).map(esc).join(" · ");
+    return `<div class="wrow ${esc(w.lane || "")}">
+      <div><div class="title">${taskLink(w.taskName || w.taskId || "Untitled task", w.taskUrl)}</div><div class="spec">${spec}</div></div>
+      <div class="chips">${st ? `<span class="pill ${cls}">${esc(w.clickupStatus)}</span>` : ""}</div>
+      ${w.blockedBy ? `<div class="waiton">${esc(w.blockedBy)}</div>` : ""}
+      ${w.agent ? `<div class="agent">Agent: ${esc(w.agent)}</div>` : ""}
+      ${w.note ? `<div class="note">${esc(w.note)}</div>` : ""}
+    </div>`;
+  }
+
+  function renderNow(list) {
+    if (!state.loaded.work || !state.loaded.items || !state.loaded.queue) { list.innerHTML = loading(); return; }
+    const needs = needsList();
+    const running = state.queue.filter(q => q.status === "taken");
+    const section = (key, title, count, sub, inner) => {
+      const shut = state.collapsed.has(key);
+      return `<section class="group"><h2><button class="fold" type="button" data-fold="${key}" aria-expanded="${!shut}"><span class="chev" aria-hidden="true"></span>${title}<span class="cnt">${count}</span>${sub ? `<span class="sub">— ${sub}</span>` : ""}</button></h2>${shut ? "" : inner}</section>`;
+    };
+    let html = section("needs", "Needs you", needs.length, "", needs.length
+      ? needs.map(n => `<div class="need ${n.cls}">
+          <div class="title">${taskLink(n.name || "Untitled task", n.url)}</div>
+          <div class="acts">${n.refine ? refineActs(n.refine) : ""}${n.go ? `<button class="go" type="button" data-view="${n.go}">${esc(n.goLabel)} →</button>` : ""}</div>
+          <div class="what">${esc(n.what)}</div>
+        </div>`).join("")
+      : `<p class="clear">All is calm. Nothing needs you right now.</p>`);
+    html += section("running", "Agents running", running.length, "", running.length
+      ? running.map(renderQrow).join("")
+      : `<p class="hint">No agents are running. The night run starts at 1:00 AM on weekdays.</p>`);
+    if (!state.work.length) {
+      html += `<div class="empty"><h2>No tasks synced yet</h2><p>The status sync job fills this list from your ClickUp tasks each hour. Run <code>/task-status-sync</code> to fill it now.</p></div>`;
+    } else {
+      for (const lane of LANES) {
+        const rows = state.work.filter(w => (w.lane || "active") === lane.key);
+        if (!rows.length) continue;
+        html += section("lane-" + lane.key, lane.title, rows.length, lane.sub, rows.map(renderWrow).join(""));
+      }
+      const last = state.work.map(w => w.updatedAt || "").sort().pop();
+      if (last) html += `<p class="updated">Tasks last synced from ClickUp ${esc(ago(last))}.</p>`;
+    }
+    list.innerHTML = html;
+  }
+
+  function renderItem(i) {
+    const open = state.open.has(i.id);
+    const v = VERDICT[i.verdict], k = KIND[i.kind], d = DECISION[i.decision];
+    const rounds = Number(i.rounds) || 0;
+    const chips = [
+      k ? `<span class="pill plain ${k.cls}">${k.label}</span>` : "",
+      v ? `<span class="pill ${v.cls}">${v.label}${i.verdict === "stuck" && rounds ? ` after ${rounds} rounds` : ""}</span>` : "",
+      d ? `<span class="pill plain ${d.cls}">${d.label}</span>` : "",
+      SHIP[i.shipStatus] ? `<span class="pill ${SHIP[i.shipStatus].cls}">${SHIP[i.shipStatus].label}</span>`
+        : (i.decision === "approved" && !i.shipStatus && i.kind !== "proposal" ? `<span class="pill plain">Waiting to ship</span>` : ""),
+    ].join("");
+    const where = [i.repo, i.branch].filter(Boolean).map(esc).join(" · ");
+    let body = "";
+    if (open) {
+      const url = safeUrl(i.taskUrl);
+      const row = (label, value, copy) => value ? `<div><dt>${label}</dt><dd><span>${esc(value)}</span>${copy ? `<button class="copy" type="button" data-copy="${esc(value)}">Copy</button>` : ""}</dd></div>` : "";
+      const findings = Array.isArray(i.findings) ? i.findings : [];
+      const sev = s => s === "high" ? "bad" : s === "medium" ? "warn" : "info";
+      const saving = state.saving.has(i.id), flash = state.flash[i.id];
+      const draft = state.drafts[i.id] ?? i.note ?? "";
+      const decided = i.decision && i.decision !== "new";
+      const dis = saving ? "disabled" : "";
+      const pr = safeUrl(i.prUrl);
+      body = `<div class="body" id="body-${esc(i.id)}">
+        ${pr || i.shipNote ? `<section><h3>Pull request</h3>${pr ? `<p><a href="${esc(pr)}" target="_blank" rel="noopener">${esc(pr)}</a></p>` : ""}${i.shipNote ? `<p class="none">${esc(i.shipNote)}</p>` : ""}</section>` : ""}
+        ${i.summary ? `<section><h3>Summary</h3><p>${esc(i.summary)}</p></section>` : ""}
+        <dl class="meta">
+          ${url ? `<div><dt>ClickUp task</dt><dd><a href="${esc(url)}" target="_blank" rel="noopener">${esc(i.taskId || "Open task")}</a></dd></div>` : row("Task", i.taskId)}
+          ${row("Branch", i.branch, true)}
+          ${row("Worktree", i.worktree, true)}
+          ${row("Proposal file", i.proposalPath, true)}
+          ${row("Model", [i.model, i.effort && i.effort + " effort"].filter(Boolean).join(", "))}
+          ${row("Review rounds", rounds ? String(rounds) : "")}
+        </dl>
+        <section><h3>Reviewer findings</h3>${findings.length
+          ? `<ul class="findings">${findings.map(f => `<li><span class="pill plain ${sev(f.severity)}">${esc(f.severity || "note")}</span><span class="loc">${esc(f.location || "")}</span><span class="txt">${esc(f.problem || "")}</span></li>`).join("")}</ul>`
+          : `<p class="none">${i.verdict === "ready" ? "No open findings. The reviewer passed this change." : "No findings recorded."}</p>`}</section>
+        ${i.proposal ? `<section><h3>Proposal</h3><div class="proposal">${md(i.proposal)}</div></section>` : ""}
+        <section class="decide">
+          <label for="note-${esc(i.id)}">Your note. The next night run reads it for items that you mark “Needs work”. “Approve” also tells the shipper to push the branch and open a draft PR within the hour. “On hold” keeps the work as it is, and the agents leave it alone. Write what you are waiting for.</label>
+          <textarea id="note-${esc(i.id)}" data-note="${esc(i.id)}" placeholder="What to change, what you are waiting for, or why you rejected it">${esc(draft)}</textarea>
+          <div class="actions">
+            <button class="btn primary" type="button" data-decide="approved" data-id="${esc(i.id)}" ${dis}>Approve</button>
+            <button class="btn warn" type="button" data-decide="needs-work" data-id="${esc(i.id)}" ${dis}>Needs work</button>
+            <button class="btn quiet" type="button" data-decide="on-hold" data-id="${esc(i.id)}" ${dis}>On hold</button>
+            <button class="btn bad" type="button" data-decide="rejected" data-id="${esc(i.id)}" ${dis}>Reject</button>
+            ${decided ? `<button class="btn quiet" type="button" data-decide="new" data-id="${esc(i.id)}" ${dis}>Move back to review</button>` : ""}
+            ${flash ? `<span class="flash ${flash.err ? "err" : ""}" role="status">${esc(flash.text)}</span>` : ""}
+          </div>
+        </section>
+      </div>`;
+    }
+    return `<article class="item ${open ? "open" : ""} ${(i.decision || "new") !== "new" ? "decided" : ""}">
+      <button class="head" type="button" data-toggle="${esc(i.id)}" aria-expanded="${open}" aria-controls="body-${esc(i.id)}">
+        <div><div class="title">${esc(i.taskName || i.taskId || "Untitled task")}</div><div class="where">${where}</div></div>
+        <div class="chips">${chips}</div>
+        ${i.summary ? `<div class="sum">${esc(i.summary)}</div>` : ""}
+      </button>
+      ${body}
+    </article>`;
+  }
+
+  function renderReview(list) {
+    if (!state.loaded.items) { list.innerHTML = loading(); return; }
+    if (!state.items.length) {
+      list.innerHTML = `<div class="empty"><h2>No results yet</h2><p>The night run adds one item for each task that it finishes. Each item holds the branch, the reviewer findings and the proposal, when there is one.</p><p>The tasks that it works on come from the Queue.</p></div>`;
+      return;
+    }
+    const f = FILTERS.find(x => x.key === state.filter) || FILTERS[0];
+    const shown = state.items.filter(f.test).filter(matches);
+    if (!shown.length) {
+      list.innerHTML = `<div class="empty"><h2>Nothing here</h2><p>${state.query ? "No items match your search." : f.key === "review" ? "You reviewed everything. New items appear after the next night run." : "No items have this status."}</p></div>`;
+      return;
+    }
+    const groups = new Map();
+    for (const i of shown) { const g = i.runDate || ""; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(i); }
+    list.innerHTML = [...groups.entries()]
+      .sort((a, b) => (b[0] > a[0] ? 1 : b[0] < a[0] ? -1 : 0))
+      .map(([g, items]) => `<section class="group"><h2>${esc(nightLabel(g))}</h2>${items.map(renderItem).join("")}</section>`)
+      .join("");
+  }
+
+  function renderQrow(q) {
+    const s = QSTATUS[q.status] || { cls: "", label: q.status || "Unknown" };
+    const spec = [q.size, MODE[q.mode] || q.mode, [q.model, q.effort && q.effort + " effort"].filter(Boolean).join(" ")].filter(Boolean).map(esc).join(" · ");
+    return `<div class="qrow ${esc(q.status || "")}">
+      <div class="pos">${Number.isFinite(q.position) ? q.position : "–"}</div>
+      <div><div class="title">${taskLink(q.taskName || q.taskId || "Untitled task", q.taskUrl)}</div><div class="spec">${spec}</div></div>
+      <div class="chips"><span class="pill ${s.cls}">${s.label}</span></div>
+      ${q.blocker && q.status !== "ready" && q.status !== "done" ? `<div class="block"><b>Blocked:</b> ${esc(q.blocker)}</div>` : ""}
+    </div>`;
+  }
+
+  function renderQueue(list) {
+    if (!state.loaded.queue) { list.innerHTML = loading(); return; }
+    if (!state.queue.length) {
+      list.innerHTML = `<div class="empty"><h2>The queue is empty</h2><p>Run <code>claude --agent refiner</code> and ask it what to work on. It finds candidate tasks in your team space, and it adds the tasks that you pick to this queue.</p></div>`;
+      return;
+    }
+    const sorted = [...state.queue].sort((a, b) => (a.position ?? 1e9) - (b.position ?? 1e9));
+    list.innerHTML = QGROUPS.map(g => {
+      const rows = sorted.filter(g.test);
+      if (!rows.length) return "";
+      return `<section class="group"><h2>${g.title}${g.sub ? `<span class="sub">— ${g.sub}</span>` : ""}</h2>${rows.map(renderQrow).join("")}</section>`;
+    }).join("");
+  }
+
+  function loading() {
+    return `<div class="empty"><h2>Loading…</h2>${state.slow ? `<p class="note">The data is taking longer than usual to load. Check your connection.</p>` : ""}</div>`;
+  }
+
+  function render() {
+    const a = document.activeElement;
+    const keep = a && a.id ? { id: a.id, s: a.selectionStart, e: a.selectionEnd } : null;
+    renderStats(); renderChrome();
+    const list = $("list");
+    if (state.error) {
+      list.innerHTML = state.error === "unavailable-here"
+        ? `<div class="empty"><h2>Open this page on claude.ai</h2><p>The data lives with the published page. Open the page from your claude.ai artifacts.</p></div>`
+        : `<div class="empty"><h2>The data is not available</h2><p>The page cannot reach its data right now (${esc(state.error)}). Reload the page to try again.</p></div>`;
+    } else if (state.view === "queue") renderQueue(list);
+    else if (state.view === "review") renderReview(list);
+    else renderNow(list);
+    if (keep) {
+      const el = document.getElementById(keep.id);
+      if (el) { el.focus(); try { if (keep.s != null) el.setSelectionRange(keep.s, keep.e); } catch (e) {} }
+    }
+  }
+
+  let db = null;
+  async function decide(id, decision) {
+    if (!db || state.saving.has(id)) return;
+    const item = state.items.find(i => i.id === id);
+    if (!item) return;
+    state.saving.add(id); delete state.flash[id]; render();
+    const note = state.drafts[id] ?? item.note ?? "";
+    try {
+      await db.collection("items").doc(id).update({ decision, note, decidedAt: decision === "new" ? null : new Date().toISOString() });
+      delete state.drafts[id];
+      state.flash[id] = { text: decision === "new" ? "Moved back to review." : "Saved." };
+    } catch (e) {
+      state.flash[id] = { err: true, text: e && e.code === "invalid_argument" ? "You cannot change this item." : "The decision did not save. Try again." };
+    } finally { state.saving.delete(id); render(); }
+  }
+
+  async function copy(text, btn) {
+    try { await navigator.clipboard.writeText(text); btn.textContent = "Copied"; }
+    catch (e) {
+      const span = btn.previousElementSibling;
+      if (span) { const r = document.createRange(); r.selectNodeContents(span); const s = getSelection(); s.removeAllRanges(); s.addRange(r); }
+      btn.textContent = "Selected";
+    }
+    setTimeout(() => { btn.textContent = "Copy"; }, 1500);
+  }
+
+  function setView(v) {
+    state.view = VIEWS.includes(v) ? v : "now";
+    try { history.replaceState(null, "", "#" + state.view); } catch (e) {}
+    render();
+  }
+  window.addEventListener("hashchange", () => { state.view = viewFromHash(); render(); });
+
+  document.addEventListener("click", e => {
+    const p0 = e.target.closest("[data-perms]");
+    if (p0 && desktop && desktop.permissions) {
+      desktop.permissions.manage().then(async () => {
+        try { fullAccess = await desktop.permissions.state("full-access"); } catch (err) {}
+        $("perms-state").textContent = fullAccess ? "Full access: " + fullAccess : "";
+        render();
+      }).catch(err => { $("perms-state").textContent = "Permissions could not open (" + String((err && err.message) || err).slice(0, 40) + ")"; });
+      return;
+    }
+    const t = e.target.closest("[data-install],[data-openrefine],[data-copyrefine],[data-fold],[data-view],[data-filter],[data-toggle],[data-decide],[data-copy]");
+    if (!t) return;
+    if (t.dataset.install) {
+      if (desktop && desktop.install) desktop.install.request().then(r => {
+        if (r === "installed") t.textContent = "Installing… open it from your Dock";
+        else if (r === "unavailable" || r === "failed") t.textContent = "Install is not available here";
+      }).catch(() => { t.textContent = "Install is not available here"; });
+    }
+    else if (t.dataset.openrefine) openRefine(t.dataset.openrefine, t);
+    else if (t.dataset.copyrefine) {
+      const cmd = t.dataset.copyrefine, label = t.textContent;
+      navigator.clipboard.writeText(cmd)
+        .then(() => { t.textContent = "Copied. Paste in a new session"; })
+        .catch(() => { t.textContent = cmd; })
+        .finally(() => setTimeout(() => { t.textContent = label; }, 2500));
+    }
+    else if (t.dataset.fold) {
+      const k = t.dataset.fold;
+      state.collapsed.has(k) ? state.collapsed.delete(k) : state.collapsed.add(k);
+      saveCollapsed(); render();
+      const again = document.querySelector(`[data-fold="${k}"]`); if (again) again.focus();
+    }
+    else if (t.dataset.view) setView(t.dataset.view);
+    else if (t.dataset.filter) {
+      state.filter = t.dataset.filter;
+      try { localStorage.setItem("inbox.filter", state.filter); } catch (err) {}
+      render();
+    } else if (t.dataset.toggle) {
+      const id = t.dataset.toggle;
+      state.open.has(id) ? state.open.delete(id) : state.open.add(id);
+      render();
+    } else if (t.dataset.decide) decide(t.dataset.id, t.dataset.decide);
+    else if (t.dataset.copy) copy(t.dataset.copy, t);
+  });
+  document.addEventListener("input", e => {
+    if (e.target.dataset && e.target.dataset.note) state.drafts[e.target.dataset.note] = e.target.value;
+    if (e.target.id === "search") { state.query = e.target.value.trim().toLowerCase(); render(); }
+  });
+
+  render();
+
+  // The Mac app: in its own window, "desktop" can open the Claude app. In a browser it only offers the install.
+  (async () => {
+    try {
+      desktop = window.claude && window.claude.use ? await window.claude.use("desktop") : null;
+      if (!desktop) return;
+      if (!desktop.childProcess && desktop.install) {
+        const st = await desktop.install.state();
+        if (st === "available") $("install").hidden = false;
+      }
+      if (desktop.permissions) {
+        try { fullAccess = await desktop.permissions.state("full-access"); } catch (e) {}
+        $("perms").hidden = false;
+        $("perms-state").textContent = fullAccess ? "Full access: " + fullAccess : "";
+      }
+      render();
+    } catch (e) {}
+  })();
+
+  (async () => {
+    const timer = setTimeout(() => { state.slow = true; render(); }, 10000);
+    db = window.claude && window.claude.use ? await window.claude.use("db") : null;
+    if (!db) { clearTimeout(timer); state.error = "unavailable-here"; render(); return; }
+    const settle = () => { if (state.loaded.items && state.loaded.queue && state.loaded.work) { clearTimeout(timer); state.slow = false; } };
+    const fail = err => { clearTimeout(timer); state.error = (err && err.code) || "unavailable"; render(); };
+    db.collection("items").orderBy("createdAt", "desc").limit(500).onSnapshot(snap => {
+      state.items = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      if (!snap.metadata.fromCache || snap.size) state.loaded.items = true;
+      settle(); render();
+    }, fail);
+    db.collection("queue").orderBy("position", "asc").limit(500).onSnapshot(snap => {
+      state.queue = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      if (!snap.metadata.fromCache || snap.size) state.loaded.queue = true;
+      settle(); render();
+    }, fail);
+    db.collection("work").orderBy("taskName", "asc").limit(500).onSnapshot(snap => {
+      state.work = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      if (!snap.metadata.fromCache || snap.size) state.loaded.work = true;
+      settle(); render();
+    }, fail);
+  })();
+})();
+</script>
