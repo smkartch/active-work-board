@@ -1,6 +1,6 @@
 # Active Work
 
-A native Mac app for my Claude Code agent flow. It shows what needs you, the agents that run, your ClickUp tasks by lane, the results to review, and the executor's queue. The skills behind it are in [claude-skills](https://github.com/smkartch/claude-skills).
+A native Mac app for my Claude Code agent flow. It shows what needs you, the agents that run, your ClickUp tasks by lane, the results to review, and the executor's queue. You can also do the work from it: refine a task in a chat, run an agent, review the result, and deploy, without leaving the app. The skills behind it are in [claude-skills](https://github.com/smkartch/claude-skills).
 
 ## Build and install
 
@@ -12,22 +12,68 @@ scripts/build-app.sh --install
 
 This builds `build/Active Work.app` and copies it to `~/Applications`. Open it from there, and keep it in your Dock. Run the same command again after each change.
 
-To check the data without opening a window:
+Checks that open no window and change nothing:
 
 ```sh
-"$HOME/Applications/Active Work.app/Contents/MacOS/ActiveWork" --check
+APP="$HOME/Applications/Active Work.app/Contents/MacOS/ActiveWork"
+"$APP" --check                     # what the board would show
+"$APP" --check-claude              # can the app find claude and your shell environment?
+"$APP" --check-deploy my-service   # the deploy tools, the targets, and a dry run of the commands
 ```
+
+## Views
+
+- **Now:** what needs you, the agents that run, and your tasks by lane. Click a heading to fold its section.
+- **To review:** results from the executor. Approve, Needs work, On hold, Reject or Done, with a note. Each card shows one stage (such as Merged or Deployed) and its pull request button. "Mark done" clears finished work.
+- **Queue:** the private priority list for the executor.
+
+## Do the work from the app
+
+| Button | What happens |
+|---|---|
+| **Brief** | Shows the task's brief, with Open in editor and Show in Finder. |
+| **Refine** | Opens a chat with the refiner, next to the brief. The app runs `claude -p` with stream-json in the background. You answer in the app, and the brief updates as the refiner writes it. |
+| **Run now** | Runs the executor for one ready task in the background, with a live log. The result appears in To review. |
+| **Deploy** | Tags the base branch and deploys to a test target, with live progress on the card. See below. |
+
+Claude runs with `--permission-mode auto` and `--permission-prompts none`: anything that would need a prompt is refused. The skills keep their own guards.
+
+## Deploy
+
+The deploy pipeline is configurable, and its settings are private. The app reads `~/.claude/overnight/deploy.json`. Without that file, the app shows no Deploy button. Start from [`deploy.example.json`](deploy.example.json).
+
+| Setting | Meaning |
+|---|---|
+| `shellInit` | Shell lines that run before each command, for PATH, credentials and shell functions. A Mac app does not get your shell's environment. |
+| `repoRoots`, `baseBranch` | Where your repos are, and the branch to tag. |
+| `targets`, `staticTargets` | A command that prints the targets as JSON (`jsonKey` picks the map), or a fixed list. |
+| `targetPattern` | Only matching targets can be picked, for example `^staging`. Use it to keep the button on test targets. |
+| `defaultTargets` | The target to preselect for each repo. |
+| `versionMenu`, `tagCommand` | How to create the tag. `{menu}` is the number for major, minor or patch. `{tag}` is the tag the sheet showed. |
+| `pushTagCommand` | How to push the tag. Default: `git push origin {tag}`. |
+| `beforeTag`, `afterTag` | The other steps. A step with `"noCancel": true` cannot be stopped once it starts. |
+
+Placeholders: `{repo}`, `{repoPath}`, `{base}`, `{menu}`, `{tag}`, `{lastTag}` (the release tag that the sheet bumps), `{target}`.
+
+The app keeps these rules, whatever the config says:
+
+- The sheet checks first: no uncommitted changes, no local commits that are not on origin, a release tag to bump, and a target that matches `targetPattern`. The app never guesses a target.
+- Your click on **Deploy** is the confirmation. A new try goes back through the sheet and its checks.
+- The order is fixed: update the base branch, the `beforeTag` steps, create the tag, check that HEAD carries exactly the tag the sheet showed (else remove it and stop), push only that tag, the `afterTag` steps, then switch back to your branch.
+- One deploy for each repo at a time. The app asks before it quits while a deploy or an agent runs.
+- Each deploy's steps and log are saved in `~/.claude/overnight/board/deploys/`.
 
 ## Personal settings
 
 Personal details stay out of the repo:
 
-- **Refine folder:** the line `- refine folder: ~/code` in the "Active Work app" section of `~/.claude/overnight/config.md`. "Refine in Claude" opens its session there. Without the line, the app uses your home folder.
+- **Refine folder:** the line `- refine folder: ~/code` in the "Active Work app" section of `~/.claude/overnight/config.md`. Refine and Run now start Claude there. Without the line, the app uses your home folder.
+- **Deploy:** `~/.claude/overnight/deploy.json`, described above.
 - **Bundle ID:** copy `local.env.example` to `local.env` and set `BUNDLE_ID`. Git ignores `local.env`. The build script writes the value into the app.
 
 ## Where the data comes from
 
-The app reads local files every 5 seconds. Nothing goes over the network.
+The app reads local files every 5 seconds.
 
 - `~/.claude/overnight/board/work/` — one file for each ClickUp task. The status sync and pickup jobs write them.
 - `~/.claude/overnight/board/items/` — one file for each executor result. The executor and the shipper write them.
@@ -36,17 +82,12 @@ The app reads local files every 5 seconds. Nothing goes over the network.
 
 The full format is in "Board data" in `~/.claude/overnight/README.md`.
 
-## Views
-
-- **Now:** what needs you, the agents that run, and your tasks by lane. Click a heading to fold its section. "Refine in Claude" opens a new Claude Code session in your refine folder, with "Refine task <task id> for the agent flow." typed in.
-- **To review:** results from the executor. Approve, Needs work, On hold or Reject, with a note.
-- **Queue:** the private priority list for the executor.
-
 ## Layout
 
-- `Package.swift`, `Sources/ActiveWork/` — the SwiftUI app.
-- `Resources/Info.plist` — the app bundle settings.
+- `Package.swift`, `Sources/ActiveWork/` — the SwiftUI app. `Deploy.swift` is the deploy pipeline, `Agents.swift` runs Claude in the background, and `Runner.swift` runs shell commands.
+- `Resources/` — the app bundle settings and the icon. `scripts/make-icon.swift` draws the icon.
 - `scripts/build-app.sh` — builds, signs (ad hoc), and installs the app.
+- `deploy.example.json`, `local.env.example` — templates for the private settings.
 - `web/index.html` — the old claude.ai page. It is retired and no longer updates.
 
 The command line tools have no SwiftUI `@State` macro plugin, so the views keep their state in small `ObservableObject` classes and `@AppStorage`.

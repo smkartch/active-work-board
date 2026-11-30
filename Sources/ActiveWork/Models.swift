@@ -111,7 +111,8 @@ enum Board {
     ]
 
     /// Everything that waits on the user, most urgent first.
-    static func needs(_ s: Snapshot) -> [Need] {
+    /// `done`: results whose pull request is merged or deployed. Their stale ship links do not need the user.
+    static func needs(_ s: Snapshot, done: Set<String> = []) -> [Need] {
         var out: [Need] = []
         for r in s.items {
             let name = r.item.taskName ?? r.item.taskId ?? r.id
@@ -124,7 +125,7 @@ enum Board {
                 if r.item.shipStatus == "failed" {
                     out.append(Need(id: "ship-" + r.id, rank: 0, tone: .bad, name: name, url: r.item.taskUrl,
                                     what: "The shipper could not push this branch. " + (r.item.shipNote ?? ""), goToReview: true))
-                } else if r.item.shipStatus == "pr-link", r.item.prCreated != true {
+                } else if r.item.shipStatus == "pr-link", r.item.prCreated != true, !done.contains(r.id) {
                     out.append(Need(id: "pr-" + r.id, rank: 1, tone: .accent, name: name, url: r.item.taskUrl,
                                     what: "The Bitbucket pull request link is ready. Open it to create the pull request.",
                                     openUrl: r.item.prUrl))

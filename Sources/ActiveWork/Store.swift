@@ -11,15 +11,53 @@ final class Store: ObservableObject {
 
     func start() {
         guard timer == nil else { return }
+        jobs = DeployJob.loadSaved()
         reload()
         timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.reload() }
         }
+        refreshMerged()
+        mergeTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.refreshMerged() }
+        }
     }
+
+    private var mergeTimer: Timer?
+    /// Result IDs whose branch is merged into the base branch on origin. Filled by refreshMerged().
+    @Published var merged: Set<String> = []
 
     func reload() {
         snapshot = loader.load()
+        deployConfig = DeployConfig.load()
         lastLoad = Date()
+    }
+
+    // MARK: Deploys
+
+    /// Nil when ~/.claude/overnight/deploy.json is missing or does not parse. Then the app shows no Deploy button.
+    @Published var deployConfig: DeployConfig?
+    /// The latest deploy job for each repo.
+    @Published var jobs: [String: DeployJob] = [:]
+    /// The job that the deploy sheet shows, after it ends.
+    @Published var shownJob: String?
+
+    func latestJob(repo: String) -> DeployJob? { jobs[repo] }
+    func isDeploying(repo: String) -> Bool { jobs[repo]?.state == .running }
+    var runningDeploys: Int { jobs.values.filter { $0.state == .running }.count }
+    /// Background Claude runs (Run now, refine chats). Filled in by Agents.swift.
+    var runningAgents: Int { agentRuns.values.filter { $0.isRunning }.count }
+    @Published var agentRuns: [String: AgentRun] = [:]
+
+    func startDeploy(_ job: DeployJob, pre: Preflight, config: DeployConfig) {
+        guard !isDeploying(repo: job.repo) else { return }   // one deploy for each repo at a time
+        jobs[job.repo] = job
+        shownJob = job.id
+        DeployPipeline.run(job, pre: pre, config: config) { [weak self] in
+            self?.objectWillChange.send()
+            self?.refreshMerged()
+            if job.state == .succeeded { Notify.post("Deployed \(job.tag) to \(job.target)", job.repo) }
+            else { Notify.post("Deploy \(job.state == .cancelled ? "stopped" : "failed"): \(job.repo)", "Open Active Work to see the log.") }
+        }
     }
 
     func decide(_ row: ItemRow, _ decision: String, note: String) {
@@ -32,11 +70,38 @@ final class Store: ObservableObject {
         }
     }
 
-    func runNow(_ taskId: String) {
-        if let url = Board.runURL(taskId: taskId) { NSWorkspace.shared.open(url) }
+    // MARK: Agents in the background
+
+    func agentRun(_ kind: AgentRun.Kind, _ taskId: String) -> AgentRun? { agentRuns["\(kind.rawValue)-\(taskId)"] }
+
+    /// Starts Claude in the background, in the refine folder. A run that is still going is reused.
+    @discardableResult
+    func startAgent(_ kind: AgentRun.Kind, taskId: String, title: String, prompt: String) -> AgentRun {
+        if let r = agentRun(kind, taskId), r.isRunning { return r }
+        let r = AgentRun(taskId: taskId, kind: kind, title: title)
+        agentRuns[r.id] = r
+        r.start(prompt: prompt, cwd: Loader.repoFolder) { [weak self] run in
+            self?.objectWillChange.send()
+            self?.reload()
+            if run.kind == .run { Notify.post(run.exitCode == 0 ? "Agent finished" : "Agent stopped", run.title) }
+        }
+        return r
     }
 
-    func openRefine(_ taskId: String) {
+    /// Run now: the executor runs one ready task in the background.
+    @discardableResult
+    func runNow(_ taskId: String, title: String) -> AgentRun {
+        startAgent(.run, taskId: taskId, title: title, prompt: "Run the executor for task \(Board.safeId(taskId)) now.")
+    }
+
+    /// Refine: a chat with the refiner, inside the app.
+    @discardableResult
+    func refine(_ taskId: String, title: String) -> AgentRun {
+        startAgent(.chat, taskId: taskId, title: title, prompt: "Refine task \(Board.safeId(taskId)) for the agent flow.")
+    }
+
+    /// Opens the same request in a new Claude Code session, when the user prefers the Claude app.
+    func openRefineInClaude(_ taskId: String) {
         if let url = Board.refineURL(taskId: taskId) { NSWorkspace.shared.open(url) }
     }
 
@@ -51,5 +116,31 @@ final class Store: ObservableObject {
     func copy(_ s: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(s, forType: .string)
+    }
+}
+
+/// Shows a macOS notification. Uses osascript, so the unsigned app needs no notification setup.
+enum Notify {
+    static func post(_ title: String, _ body: String) {
+        let esc = { (s: String) in s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") }
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        p.arguments = ["-e", "display notification \"\(esc(body))\" with title \"\(esc(title))\""]
+        try? p.run()
+    }
+}
+
+/// Asks before the app quits while a deploy runs, because a release that stops halfway can leave no release branch.
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    @MainActor static weak var store: Store?
+
+    @MainActor func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let store = AppDelegate.store, store.runningDeploys > 0 || store.runningAgents > 0 else { return .terminateNow }
+        let a = NSAlert()
+        a.messageText = "Work is still running"
+        a.informativeText = "A deploy or an agent is still running. If you quit now, it stops. A release that stops halfway can leave no release branch."
+        a.addButton(withTitle: "Keep running")
+        a.addButton(withTitle: "Quit anyway")
+        return a.runModal() == .alertFirstButtonReturn ? .terminateCancel : .terminateNow
     }
 }

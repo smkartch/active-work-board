@@ -5,11 +5,12 @@ enum Tab: String, CaseIterable { case now = "Now", review = "To review", queue =
 struct ContentView: View {
     @EnvironmentObject var store: Store
     @AppStorage("tab") private var tabRaw = Tab.now.rawValue
+    @StateObject private var syncLog = Flag()
     private var tab: Tab { Tab(rawValue: tabRaw) ?? .now }
 
     var body: some View {
         let s = store.snapshot
-        let needs = Board.needs(s)
+        let needs = Board.needs(s, done: Set(s.items.filter { store.stage($0)?.isDone == true }.map { $0.id }))
         VStack(alignment: .leading, spacing: 0) {
             header(needs: needs, s: s)
             ScrollView {
@@ -42,6 +43,19 @@ struct ContentView: View {
                     .frame(width: 34, height: 34)
                 Text("Active Work").font(.system(size: 28, weight: .regular))
                 Spacer()
+                if let run = store.agentRun(.run, "status-sync") {
+                    AgentStatusPill(run: run)
+                    Button("Log") { syncLog.on = true }.buttonStyle(QuietButton(color: Theme.info))
+                }
+                Button(store.agentRun(.run, "status-sync")?.isRunning == true ? "Syncing…" : "Sync now") {
+                    store.startAgent(.run, taskId: "status-sync", title: "Sync ClickUp statuses", prompt: "Sync my task statuses.")
+                }
+                .buttonStyle(QuietButton())
+                .disabled(store.agentRun(.run, "status-sync")?.isRunning == true)
+                .help("Runs the status sync now: ClickUp statuses move forward from git, and the lanes update.")
+                .sheet(isPresented: $syncLog.on) {
+                    if let run = store.agentRun(.run, "status-sync") { AgentLogSheet(run: run, close: { syncLog.on = false }) }
+                }
             }
             HStack(spacing: 22) {
                 stat(needs.count, "need you", needs.isEmpty ? Theme.ok : Theme.accent)
@@ -156,6 +170,7 @@ struct NeedRow: View {
     let need: Need
     let goToReview: () -> Void
     @StateObject private var ui = Flag()
+    @StateObject private var chat = Flag()
 
     var tone: Color { need.tone == .bad ? Theme.bad : need.tone == .warn ? Theme.warn : Theme.accent }
 
@@ -167,14 +182,22 @@ struct NeedRow: View {
                 HStack(spacing: 8) {
                     if let id = need.refineTaskId {
                         BriefButton(taskId: id)
-                        Button("Refine in Claude") { store.openRefine(id) }.buttonStyle(PrimaryButton())
+                        if let run = store.agentRun(.chat, id) { AgentStatusPill(run: run) }
+                        Button(store.agentRun(.chat, id)?.isRunning == true ? "Open chat" : "Refine") {
+                            store.refine(id, title: need.name); chat.on = true
+                        }
+                        .buttonStyle(PrimaryButton())
+                        .help("Chat with the refiner here. The brief updates as you answer.")
+                        .sheet(isPresented: $chat.on) {
+                            if let run = store.agentRun(.chat, id) { RefineSheet(run: run, close: { chat.on = false }).environmentObject(store) }
+                        }
                         Button(ui.on ? "Copied" : "Copy") {
                             store.copy("/refine " + id); ui.on = true
                             let flag = ui
                             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { flag.on = false }
                         }.buttonStyle(QuietButton())
                     }
-                    if let u = need.openUrl { Button("Open link") { store.open(u) }.buttonStyle(PrimaryButton()) }
+                    if let u = need.openUrl { Button("Create pull request") { store.open(u) }.buttonStyle(PrimaryButton()) }
                     if need.goToReview { Button("Review →") { goToReview() }.buttonStyle(QuietButton()) }
                 }
             }
@@ -199,6 +222,7 @@ struct TaskTitle: View {
 }
 
 struct WorkRow: View {
+    @EnvironmentObject var store: Store
     let task: WorkTask
     var body: some View {
         let quiet = task.lane == "parked" || task.lane == "watching"
@@ -212,6 +236,15 @@ struct WorkRow: View {
                 BriefButton(taskId: task.taskId)
                 if let st = task.clickupStatus, !st.isEmpty { Pill(text: st, color: Theme.status(st)) }
             }
+            if task.lane == "waiting" {
+                // Code complete or in review: offer a deploy. The repo comes from the task's result, when there is one.
+                let repo = store.snapshot.items.first { $0.item.taskId == task.taskId }?.item.repo
+                HStack {
+                    if let st = store.stage(taskId: task.taskId), st == .merged { Pill(text: st.label, color: st.color) }
+                    Spacer()
+                    DeployButton(repo: repo, taskId: task.taskId, label: task.taskName ?? task.taskId)
+                }
+            }
             if let b = task.blockedBy, !b.isEmpty { Text(b).font(.callout).foregroundStyle(Theme.bad) }
             if let a = task.agent, !a.isEmpty { Text("Agent: " + a).font(.callout).foregroundStyle(Theme.info) }
             if let n = task.note, !n.isEmpty { Text(n).font(.callout).foregroundStyle(Theme.muted) }
@@ -224,6 +257,7 @@ struct WorkRow: View {
 struct QueueRowView: View {
     @EnvironmentObject var store: Store
     let row: QueueRow
+    @StateObject private var log = Flag()
     var body: some View {
         Card {
             HStack(alignment: .top, spacing: 12) {
@@ -240,9 +274,15 @@ struct QueueRowView: View {
                 }
                 Spacer()
                 BriefButton(taskId: row.taskId)
-                if row.status == "ready" {
-                    Button("Run now") { store.runNow(row.taskId) }.buttonStyle(PrimaryButton(color: Theme.ok))
-                        .help("Opens a new Claude Code session that runs the executor for this task. Press Enter there to start.")
+                if let run = store.agentRun(.run, row.taskId) {
+                    AgentStatusPill(run: run)
+                    Button("Log") { log.on = true }.buttonStyle(QuietButton(color: Theme.info))
+                        .sheet(isPresented: $log.on) { AgentLogSheet(run: run, close: { log.on = false }) }
+                }
+                if row.status == "ready" && store.agentRun(.run, row.taskId)?.isRunning != true {
+                    Button("Run now") { store.runNow(row.taskId, title: row.taskName); log.on = true }
+                        .buttonStyle(PrimaryButton(color: Theme.ok))
+                        .help("Runs the executor for this task now, in the background. Its result appears in To review.")
                 }
                 Pill(text: label(row.status), color: Theme.status(row.status))
             }
@@ -258,7 +298,7 @@ struct QueueView: View {
     var body: some View {
         let q = store.snapshot.queue
         VStack(alignment: .leading, spacing: 22) {
-            Text("The executor takes the ready tasks from the top within 10 minutes, on workdays. Run now starts one at once. To add a task or answer its open questions, use Refine in Claude.")
+            Text("The executor takes the ready tasks from the top within 10 minutes, on workdays. Run now starts one at once, here in the app. To add a task or answer its open questions, use Refine.")
                 .font(.callout).foregroundStyle(Theme.muted)
             if q.isEmpty { Card { Text("The queue is empty.").foregroundStyle(Theme.muted) } }
             group("next", "Next up", q.filter { $0.status == "ready" })
@@ -279,7 +319,7 @@ struct QueueView: View {
 struct ReviewView: View {
     @EnvironmentObject var store: Store
     @AppStorage("reviewFilter") private var filter = "new"
-    static let filters: [(String, String)] = [("new", "To review"), ("needs-work", "Needs work"), ("approved", "Approved"), ("on-hold", "On hold"), ("rejected", "Rejected"), ("all", "All")]
+    static let filters: [(String, String)] = [("new", "To review"), ("needs-work", "Needs work"), ("approved", "Approved"), ("on-hold", "On hold"), ("rejected", "Rejected"), ("done", "Done"), ("all", "All")]
 
     var body: some View {
         let items = store.snapshot.items
@@ -322,15 +362,38 @@ struct ItemCard: View {
                     }
                     Spacer()
                     HStack(spacing: 6) {
-                        if let k = i.kind { Pill(text: k == "proposal" ? "Proposal only" : "Code change", color: Theme.info) }
-                        if let v = i.verdict { Pill(text: verdictLabel(v), color: v == "ready" ? Theme.ok : v == "needs-changes" ? Theme.warn : Theme.bad) }
-                        if row.state != "new" { Pill(text: decisionLabel(row.state), color: decisionColor(row.state)) }
-                        if let s = i.shipStatus { Pill(text: shipLabel(s), color: s == "failed" ? Theme.bad : Theme.accent) }
+                        if row.state == "new" {
+                            if let k = i.kind { Pill(text: k == "proposal" ? "Proposal only" : "Code change", color: Theme.info) }
+                            if let v = i.verdict { Pill(text: verdictLabel(v), color: v == "ready" ? Theme.ok : v == "needs-changes" ? Theme.warn : Theme.bad) }
+                        } else if let st = store.stage(row) {
+                            Pill(text: st.label, color: st.color)
+                        } else {
+                            Pill(text: decisionLabel(row.state), color: decisionColor(row.state))
+                        }
                     }
                 }
                 .contentShape(Rectangle())
             }.buttonStyle(.plain)
             if !ui.open, let s = i.summary { Text(s).font(.callout).foregroundStyle(Theme.muted).lineLimit(2) }
+            if row.state == "approved", store.stage(row)?.isDone == true {
+                HStack {
+                    Text("Nothing else to do? Mark it done to clear it from Approved.").font(.caption).foregroundStyle(Theme.muted)
+                    Spacer()
+                    Button("Mark done") { store.decide(row, "done", note: row.decision?.note ?? "") }.buttonStyle(QuietButton(color: Theme.ok))
+                }
+            }
+            if row.state == "approved", let repo = i.repo {
+                HStack { Spacer(); DeployButton(repo: repo, taskId: i.taskId, label: i.taskName ?? repo) }
+            }
+            let done = store.stage(row)?.isDone ?? false
+            if let pr = i.prUrl, pr.hasPrefix("https://"), !(done && i.shipStatus == "pr-link") {
+                HStack(spacing: 10) {
+                    Button(done ? "View pull request" : (i.shipStatus == "pr-link" && i.prCreated != true ? "Create pull request" : "Open pull request")) { store.open(pr) }
+                        .buttonStyle(done ? AnyButtonStyle(QuietButton()) : AnyButtonStyle(PrimaryButton()))
+                        .help(pr)
+                    Text(prLabel(pr)).font(.system(size: 11, design: .monospaced)).foregroundStyle(Theme.muted).lineLimit(1)
+                }
+            }
             if ui.open { detail(i) }
         }
         .opacity(row.state == "new" ? 1 : 0.85)
@@ -391,6 +454,10 @@ struct ItemCard: View {
                     Button("Approve") { store.decide(row, "approved", note: ui.note) }.buttonStyle(PrimaryButton(color: Theme.ok))
                     Button("Needs work") { store.decide(row, "needs-work", note: ui.note) }.buttonStyle(QuietButton(color: Theme.warn))
                     Button("On hold") { store.decide(row, "on-hold", note: ui.note) }.buttonStyle(QuietButton(color: Theme.info))
+                    if row.state != "new" && row.state != "done" {
+                        Button("Done") { store.decide(row, "done", note: ui.note) }.buttonStyle(QuietButton(color: Theme.muted))
+                            .help("Nothing else to do. The result moves to the Done filter, and no job acts on it.")
+                    }
                     Button("Reject") { store.decide(row, "rejected", note: ui.note) }.buttonStyle(QuietButton(color: Theme.bad))
                     if row.state != "new" { Button("Move back to review") { store.decide(row, "new", note: ui.note) }.buttonStyle(QuietButton(color: Theme.muted)) }
                     if let f = store.flash[row.id] { Text(f).font(.caption).foregroundStyle(Theme.muted) }
@@ -416,9 +483,16 @@ struct ItemCard: View {
         }
     }
 
+    /// A short label for a pull request link, such as "github.com/org/repo/pull/12".
+    func prLabel(_ url: String) -> String {
+        guard let c = URLComponents(string: url), let host = c.host else { return url }
+        let path = c.path.replacingOccurrences(of: "/pull-requests/new", with: " (new)")
+        return host.replacingOccurrences(of: "www.", with: "") + path
+    }
+
     func verdictLabel(_ v: String) -> String { ["ready": "Reviewer: ready", "needs-changes": "Open findings", "stuck": "Stuck", "failed": "Run failed"][v] ?? v }
-    func decisionLabel(_ d: String) -> String { ["approved": "Approved", "needs-work": "Needs work", "on-hold": "On hold", "rejected": "Rejected"][d] ?? d }
-    func decisionColor(_ d: String) -> Color { ["approved": Theme.ok, "needs-work": Theme.warn, "on-hold": Theme.info, "rejected": Theme.bad][d] ?? Theme.muted }
+    func decisionLabel(_ d: String) -> String { ["approved": "Approved", "needs-work": "Needs work", "on-hold": "On hold", "rejected": "Rejected", "done": "Done"][d] ?? d }
+    func decisionColor(_ d: String) -> Color { ["approved": Theme.ok, "needs-work": Theme.warn, "on-hold": Theme.info, "rejected": Theme.bad, "done": Theme.muted][d] ?? Theme.muted }
     func shipLabel(_ s: String) -> String { ["pr-open": "Draft PR open", "pr-link": "PR link ready", "failed": "Ship failed", "not-needed": "No PR needed"][s] ?? s }
 }
 
@@ -490,4 +564,11 @@ struct BriefSheet: View {
         .background(Theme.bg)
         .foregroundStyle(Theme.ink)
     }
+}
+
+/// Lets a view pick a button style at run time.
+struct AnyButtonStyle: ButtonStyle {
+    private let make: (Configuration) -> AnyView
+    init<S: ButtonStyle>(_ s: S) { make = { AnyView(s.makeBody(configuration: $0)) } }
+    func makeBody(configuration: Configuration) -> some View { make(configuration) }
 }

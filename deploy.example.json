@@ -1,0 +1,47 @@
+{
+  "shellInit": "source ~/.zshrc >/dev/null 2>&1",
+  "repoRoots": [
+    "~/code"
+  ],
+  "baseBranch": "main",
+  "targetPattern": "^(staging|test)",
+  "defaultTargets": {
+    "my-service": "staging"
+  },
+  "targets": {
+    "command": "cat ~/code/deploy-targets/{repo}.json",
+    "jsonKey": "targets"
+  },
+  "staticTargets": [
+    "staging"
+  ],
+  "versionMenu": {
+    "major": 1,
+    "minor": 2,
+    "patch": 3
+  },
+  "tagCommand": "git tag {tag}",
+  "pushTagCommand": "git push origin {tag}",
+  "beforeTag": [
+    {
+      "name": "Run the tests",
+      "run": "make test"
+    }
+  ],
+  "afterTag": [
+    {
+      "name": "Wait for CI",
+      "run": "gh run watch --exit-status $(gh run list --limit 1 --json databaseId -q '.[0].databaseId')"
+    },
+    {
+      "name": "Deploy to {target}",
+      "run": "make deploy ENV={target}",
+      "noCancel": true
+    }
+  ],
+  "checkTools": [
+    "git",
+    "make",
+    "gh"
+  ]
+}
