@@ -32,6 +32,10 @@ final class Store: ObservableObject {
         }
     }
 
+    func runNow(_ taskId: String) {
+        if let url = Board.runURL(taskId: taskId) { NSWorkspace.shared.open(url) }
+    }
+
     func openRefine(_ taskId: String) {
         if let url = Board.refineURL(taskId: taskId) { NSWorkspace.shared.open(url) }
     }

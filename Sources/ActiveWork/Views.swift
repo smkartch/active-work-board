@@ -128,7 +128,7 @@ struct NowView: View {
             let running = Board.running(s)
             FoldSection(key: "running", title: "Agents running", count: running.count) {
                 if running.isEmpty {
-                    Text("No agents are running. The executor runs each hour on workdays, from 9:15 AM to 5:15 PM.").font(.callout).foregroundStyle(Theme.muted)
+                    Text("No agents are running. The executor checks for ready tasks every 10 minutes on workdays, 8 AM to 7 PM. Use Run now in Queue to start one at once.").font(.callout).foregroundStyle(Theme.muted)
                 } else {
                     ForEach(running) { q in QueueRowView(row: q) }
                 }
@@ -222,6 +222,7 @@ struct WorkRow: View {
 // MARK: Queue
 
 struct QueueRowView: View {
+    @EnvironmentObject var store: Store
     let row: QueueRow
     var body: some View {
         Card {
@@ -239,6 +240,10 @@ struct QueueRowView: View {
                 }
                 Spacer()
                 BriefButton(taskId: row.taskId)
+                if row.status == "ready" {
+                    Button("Run now") { store.runNow(row.taskId) }.buttonStyle(PrimaryButton(color: Theme.ok))
+                        .help("Opens a new Claude Code session that runs the executor for this task. Press Enter there to start.")
+                }
                 Pill(text: label(row.status), color: Theme.status(row.status))
             }
         }
@@ -253,7 +258,7 @@ struct QueueView: View {
     var body: some View {
         let q = store.snapshot.queue
         VStack(alignment: .leading, spacing: 22) {
-            Text("The executor takes the ready tasks from the top, each hour on workdays. To add a task or answer its open questions, use Refine in Claude.")
+            Text("The executor takes the ready tasks from the top within 10 minutes, on workdays. Run now starts one at once. To add a task or answer its open questions, use Refine in Claude.")
                 .font(.callout).foregroundStyle(Theme.muted)
             if q.isEmpty { Card { Text("The queue is empty.").foregroundStyle(Theme.muted) } }
             group("next", "Next up", q.filter { $0.status == "ready" })

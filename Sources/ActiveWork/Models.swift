@@ -148,6 +148,18 @@ enum Board {
 
     static func running(_ s: Snapshot) -> [QueueRow] { s.queue.filter { $0.status == "taken" } }
 
+    /// Opens a new Claude Code session that asks the executor to run one ready task now.
+    static func runURL(taskId: String) -> URL? { sessionURL(prompt: "Run the executor for task \(safeId(taskId)) now.") }
+
+    static func safeId(_ id: String) -> String { id.filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" } }
+
+    static func sessionURL(prompt: String) -> URL? {
+        var c = URLComponents()
+        c.scheme = "claude"; c.host = "code"; c.path = "/new"
+        c.queryItems = [URLQueryItem(name: "q", value: prompt), URLQueryItem(name: "folder", value: Loader.repoFolder)]
+        return c.url
+    }
+
     static func refineURL(taskId: String) -> URL? {
         let safe = taskId.filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }
         var c = URLComponents()
