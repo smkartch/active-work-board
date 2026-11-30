@@ -21,7 +21,7 @@ struct Finding: Codable, Hashable {
     var severity: String?
 }
 
-/// One result of the night run. File: board/items/<itemId>.json. Written by overnight-run and ship-approved.
+/// One result of the executor. File: board/items/<itemId>.json. Written by the executor and ship-approved.
 /// The app never writes it.
 struct Item: Codable, Hashable {
     var taskId: String?
@@ -156,7 +156,7 @@ enum Board {
         c.path = "/new"
         // The Claude app turns a leading "/" in a link into "／", so a link cannot run a command.
         // A plain request starts the refine skill instead. The user still presses Enter.
-        c.queryItems = [URLQueryItem(name: "q", value: "Refine task \(safe) for the overnight flow."), URLQueryItem(name: "folder", value: Loader.repoFolder)]
+        c.queryItems = [URLQueryItem(name: "q", value: "Refine task \(safe) for the agent flow."), URLQueryItem(name: "folder", value: Loader.repoFolder)]
         return c.url
     }
 }

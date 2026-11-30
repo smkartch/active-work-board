@@ -46,7 +46,7 @@ struct ContentView: View {
             HStack(spacing: 22) {
                 stat(needs.count, "need you", needs.isEmpty ? Theme.ok : Theme.accent)
                 stat(Board.running(s).count, "agents running", Theme.info)
-                stat(s.queue.filter { $0.status == "ready" }.count, "ready for tonight", Theme.ok)
+                stat(s.queue.filter { $0.status == "ready" }.count, "ready to run", Theme.ok)
                 stat(s.work.filter { $0.lane == "active" }.count, "active tasks", Theme.ink)
             }
             Picker("", selection: $tabRaw) {
@@ -128,7 +128,7 @@ struct NowView: View {
             let running = Board.running(s)
             FoldSection(key: "running", title: "Agents running", count: running.count) {
                 if running.isEmpty {
-                    Text("No agents are running. The night run starts at 1:00 AM on weekdays.").font(.callout).foregroundStyle(Theme.muted)
+                    Text("No agents are running. The executor runs each hour on workdays, from 9:15 AM to 5:15 PM.").font(.callout).foregroundStyle(Theme.muted)
                 } else {
                     ForEach(running) { q in QueueRowView(row: q) }
                 }
@@ -145,7 +145,7 @@ struct NowView: View {
                 }
             }
             if let t = store.lastLoad {
-                Text("Read from ~/.claude/overnight at \(t.formatted(date: .omitted, time: .shortened)).").font(.caption).foregroundStyle(Theme.muted)
+                Text("Updated at \(t.formatted(date: .omitted, time: .shortened)).").font(.caption).foregroundStyle(Theme.muted)
             }
         }
     }
@@ -250,10 +250,10 @@ struct QueueView: View {
     var body: some View {
         let q = store.snapshot.queue
         VStack(alignment: .leading, spacing: 22) {
-            Text("The night run takes the ready tasks from the top. To add tasks or answer open questions, run /refine in Claude.")
+            Text("The executor takes the ready tasks from the top, each hour on workdays. To add a task or answer its open questions, use Refine in Claude.")
                 .font(.callout).foregroundStyle(Theme.muted)
             if q.isEmpty { Card { Text("The queue is empty.").foregroundStyle(Theme.muted) } }
-            group("next", "Next night run", q.filter { $0.status == "ready" })
+            group("next", "Next up", q.filter { $0.status == "ready" })
             group("run", "Running now", q.filter { $0.status == "taken" })
             group("wait", "Waiting", q.filter { ["draft", "parked", "missing"].contains($0.status) })
             group("done", "Done", q.filter { $0.status == "done" })
@@ -371,7 +371,7 @@ struct ItemCard: View {
                 }
             }
             section("Your decision") {
-                Text("Your note. The next night run reads it for “Needs work”. “Approve” lets the shipper push the branch and open a draft PR within the hour. “On hold” keeps the work, and the agents leave it alone.")
+                Text("Your note. The next executor run reads it for “Needs work”. “Approve” lets the shipper push the branch and open a draft PR within the hour. “On hold” keeps the work, and the agents leave it alone.")
                     .font(.caption).foregroundStyle(Theme.muted)
                 TextEditor(text: $ui.note)
                     .font(.callout).scrollContentBackground(.hidden)
