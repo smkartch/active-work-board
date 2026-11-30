@@ -41,6 +41,9 @@ final class Store: ObservableObject {
         NSWorkspace.shared.open(url)
     }
 
+    func openFile(_ url: URL) { NSWorkspace.shared.open(url) }
+    func reveal(_ url: URL) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+
     func copy(_ s: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(s, forType: .string)

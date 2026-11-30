@@ -133,6 +133,20 @@ final class Loader {
         return out
     }
 
+    // MARK: Briefs
+
+    /// The brief file ready/<taskId>.md, when it exists.
+    func briefURL(_ taskId: String) -> URL? {
+        let safe = taskId.filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }
+        guard !safe.isEmpty else { return nil }
+        let url = root.appendingPathComponent("ready/\(safe).md")
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
+    func briefText(_ taskId: String) -> String? {
+        briefURL(taskId).flatMap { try? String(contentsOf: $0, encoding: .utf8) }
+    }
+
     // MARK: Writes (decisions only)
 
     func writeDecision(itemId: String, decision: String, note: String) throws {

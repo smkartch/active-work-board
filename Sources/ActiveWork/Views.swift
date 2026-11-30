@@ -166,6 +166,7 @@ struct NeedRow: View {
                 Spacer(minLength: 12)
                 HStack(spacing: 8) {
                     if let id = need.refineTaskId {
+                        BriefButton(taskId: id)
                         Button("Refine in Claude") { store.openRefine(id) }.buttonStyle(PrimaryButton())
                         Button(ui.on ? "Copied" : "Copy") {
                             store.copy("/refine " + id); ui.on = true
@@ -208,6 +209,7 @@ struct WorkRow: View {
                     Text(task.taskId).font(.system(size: 11, design: .monospaced)).foregroundStyle(Theme.muted)
                 }
                 Spacer()
+                BriefButton(taskId: task.taskId)
                 if let st = task.clickupStatus, !st.isEmpty { Pill(text: st, color: Theme.status(st)) }
             }
             if let b = task.blockedBy, !b.isEmpty { Text(b).font(.callout).foregroundStyle(Theme.bad) }
@@ -236,6 +238,7 @@ struct QueueRowView: View {
                     }
                 }
                 Spacer()
+                BriefButton(taskId: row.taskId)
                 Pill(text: label(row.status), color: Theme.status(row.status))
             }
         }
@@ -420,4 +423,66 @@ final class ItemUI: ObservableObject {
     @Published var open = false
     @Published var note = ""
     @Published var loaded = false
+}
+
+// MARK: Briefs
+
+/// Shows "Brief" when the task has a brief in ~/.claude/overnight/ready/, and opens it in a sheet.
+struct BriefButton: View {
+    @EnvironmentObject var store: Store
+    let taskId: String
+    @StateObject private var ui = Flag()
+
+    var body: some View {
+        if store.loader.briefURL(taskId) != nil {
+            Button("Brief") { ui.on = true }
+                .buttonStyle(QuietButton())
+                .sheet(isPresented: $ui.on) {
+                    BriefSheet(taskId: taskId, close: { ui.on = false }).environmentObject(store)
+                }
+        }
+    }
+}
+
+struct BriefSheet: View {
+    @EnvironmentObject var store: Store
+    let taskId: String
+    let close: () -> Void
+
+    var body: some View {
+        let url = store.loader.briefURL(taskId)
+        let text = store.loader.briefText(taskId) ?? "The brief file is gone."
+        let (front, body) = Loader.frontMatter(text)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(front["task_name"] ?? taskId).font(.system(size: 17, weight: .semibold))
+                    Text([front["status"], front["size"], front["mode"], front["repo"].map { ($0 as NSString).lastPathComponent }]
+                            .compactMap { $0 }.joined(separator: " · "))
+                        .font(.system(size: 11, design: .monospaced)).foregroundStyle(Theme.muted)
+                }
+                Spacer()
+                if let url {
+                    Button("Open in editor") { store.openFile(url) }.buttonStyle(QuietButton())
+                    Button("Show in Finder") { store.reveal(url) }.buttonStyle(QuietButton(color: Theme.muted))
+                }
+                Button("Done") { close() }.buttonStyle(PrimaryButton()).keyboardShortcut(.defaultAction)
+            }
+            Divider()
+            ScrollView {
+                Text((try? AttributedString(markdown: body, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(body))
+                    .font(.system(size: 13))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if let qs = Optional(Loader.openQuestions(body)), !qs.isEmpty {
+                Text("\(qs.count) open question\(qs.count == 1 ? "" : "s"). To answer them, close this and click Refine in Claude.")
+                    .font(.caption).foregroundStyle(Theme.warn)
+            }
+        }
+        .padding(20)
+        .frame(minWidth: 640, idealWidth: 720, minHeight: 520, idealHeight: 680)
+        .background(Theme.bg)
+        .foregroundStyle(Theme.ink)
+    }
 }
