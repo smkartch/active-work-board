@@ -73,6 +73,50 @@ final class Store: ObservableObject {
         }
     }
 
+    // MARK: What the user is looking at
+
+    /// The item the user last opened: a result, a brief, a task, a deploy. The side panel's agent reads it.
+    struct Focus: Codable, Equatable {
+        var kind: String
+        var id: String
+        var title: String
+        var repo: String? = nil
+        var branch: String? = nil
+        var taskId: String? = nil
+    }
+    @Published var focus: Focus?
+    var tab = "Now" { didSet { if tab != oldValue { writeAppState() } } }
+
+    func setFocus(_ f: Focus) {
+        guard f != focus else { return }
+        focus = f
+        writeAppState()
+    }
+
+    /// One line that goes before each side-panel message, so the agent knows what "this" means.
+    func contextLine() -> String {
+        var s = "[Active Work: tab \(tab)"
+        if let f = focus {
+            s += " · focus: \(f.kind) \(f.id) \"\(f.title)\""
+            if let r = f.repo { s += " repo \(r)" }
+            if let b = f.branch { s += " branch \(b)" }
+            // The stage that the card shows: it already counts merges, deploys and go-live requests.
+            if f.kind == "result" || f.kind == "golive", let row = snapshot.items.first(where: { $0.id == f.id }), let st = stage(row) { s += " · stage \(st.label)" }
+            else if let t = f.taskId, let st = stage(taskId: t) { s += " · stage \(st.label)" }
+        }
+        return s + "]"
+    }
+
+    /// Writes board/app-state.json. Only the app writes it; the side panel's agent reads it.
+    func writeAppState() {
+        let dir = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".claude/overnight/board")
+        struct State: Codable { var tab: String; var focus: Focus?; var updatedAt: String }
+        let state = State(tab: tab, focus: focus, updatedAt: ISO8601DateFormatter().string(from: Date()))
+        let enc = JSONEncoder(); enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try? enc.encode(state).write(to: dir.appendingPathComponent("app-state.json"), options: .atomic)
+    }
+
     // MARK: Agents in the background
 
     func agentRun(_ kind: AgentRun.Kind, _ taskId: String) -> AgentRun? { agentRuns["\(kind.rawValue)-\(taskId)"] }
@@ -95,7 +139,11 @@ final class Store: ObservableObject {
     func newPanelChat() {
         agentRun(.chat, "panel")?.stop()
         let r = AgentRun(taskId: "panel", kind: .chat, title: "Claude")
+        // The active-work agent knows the app and the flow's files. --add-dir lets it read them from the refine folder.
+        r.extraArgs = ["--agent", "active-work", "--add-dir", NSHomeDirectory() + "/.claude/overnight"]
+        r.contextLine = { [weak self] in self?.contextLine() ?? "" }
         agentRuns[r.id] = r
+        writeAppState()
         r.start(prompt: "", cwd: Loader.repoFolder) { [weak self] _ in self?.objectWillChange.send() }
     }
 

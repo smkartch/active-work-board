@@ -213,7 +213,10 @@ struct GoLiveButton: View {
 
     var body: some View {
         if store.deployConfig?.goLive != nil, case .deployed(let tag, let testTarget)? = store.stage(row), !tag.contains("-") {
-            Button("Go live") { ui.on = true }
+            Button("Go live") {
+                ui.on = true
+                store.setFocus(.init(kind: "golive", id: row.id, title: row.item.taskName ?? row.id, repo: row.item.repo, branch: row.item.branch, taskId: row.item.taskId))
+            }
                 .buttonStyle(PrimaryButton(color: Theme.accent))
                 .help("Ask the operations team to deploy \(tag) to live.")
                 .sheet(isPresented: $ui.on) {

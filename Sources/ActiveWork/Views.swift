@@ -45,6 +45,8 @@ struct ContentView: View {
         .controlSize(.large)
         // Redraw everything when the text size changes.
         .id(textScale)
+        .onAppear { store.tab = tab.rawValue }
+        .onChange(of: tabRaw) { _, t in store.tab = t }
     }
 
     @ViewBuilder func header(needs: [Need], s: Snapshot) -> some View {
@@ -202,6 +204,7 @@ struct NeedRow: View {
                         if let run = store.agentRun(.chat, id) { AgentStatusPill(run: run) }
                         Button(store.agentRun(.chat, id)?.isRunning == true ? "Open chat" : "Refine") {
                             store.refine(id, title: need.name); chat.on = true
+                            store.setFocus(.init(kind: "refine", id: id, title: need.name, taskId: id))
                         }
                         .buttonStyle(PrimaryButton())
                         .help("Chat with the refiner here. The brief updates as you answer.")
@@ -229,7 +232,10 @@ struct TaskTitle: View {
     let url: String?
     var body: some View {
         if let url, url.hasPrefix("https://") {
-            Button { store.open(url) } label: {
+            Button {
+                store.open(url)
+                if let id = url.split(separator: "/").last.map(String.init) { store.setFocus(.init(kind: "task", id: id, title: name, taskId: id)) }
+            } label: {
                 Text(name).font(.system(size: Theme.s(14), weight: .semibold)).multilineTextAlignment(.leading)
             }.buttonStyle(.plain).help(url)
         } else {
@@ -371,7 +377,10 @@ struct ItemCard: View {
     var body: some View {
         let i = row.item
         Card {
-            Button { ui.open.toggle() } label: {
+            Button {
+                ui.open.toggle()
+                if ui.open { store.setFocus(.init(kind: "result", id: row.id, title: i.taskName ?? row.id, repo: i.repo, branch: i.branch, taskId: i.taskId)) }
+            } label: {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(i.taskName ?? i.taskId ?? row.id).font(.system(size: Theme.s(14), weight: .semibold)).multilineTextAlignment(.leading)
@@ -534,7 +543,11 @@ struct BriefButton: View {
 
     var body: some View {
         if store.loader.briefURL(taskId) != nil {
-            Button("Brief") { ui.on = true }
+            Button("Brief") {
+                ui.on = true
+                let name = store.loader.briefText(taskId).map { Loader.frontMatter($0).0["task_name"] ?? taskId } ?? taskId
+                store.setFocus(.init(kind: "brief", id: taskId, title: name, taskId: taskId))
+            }
                 .buttonStyle(QuietButton())
                 .sheet(isPresented: $ui.on) {
                     BriefSheet(taskId: taskId, close: { ui.on = false }).environmentObject(store)

@@ -36,7 +36,7 @@ APP="$HOME/Applications/Active Work.app/Contents/MacOS/ActiveWork"
 | **Run now** | Runs the executor for one ready task in the background, with a live log. The result appears in To review. |
 | **Deploy** | Tags the base branch and deploys to a test target, with live progress on the card. See below. |
 | **Go live** | After a deploy of a release tag (not a dev tag) to a test target: asks the operations team for the live deployment, through your request tool. See below. |
-| **Claude** (⌘J) | A chat with Claude in a panel at the side of the window. It works in your refine folder, with your skills and connectors. |
+| **Claude** (⌘J) | A chat in a panel at the side of the window, with the `active-work` agent from [claude-skills](https://github.com/smkartch/claude-skills). The agent knows the app and the flow's files. The app tells it what you look at: each message carries a line with the tab, the last item you opened, and its stage, and the app writes the same to `~/.claude/overnight/board/app-state.json`. So "this task" and "why did that fail?" work. |
 | **Sync now** | Runs the ClickUp status sync now, with a log. |
 
 Claude runs with `--permission-mode auto` and `--permission-prompts none`: anything that would need a prompt is refused. The skills keep their own guards.

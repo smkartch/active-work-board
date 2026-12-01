@@ -38,6 +38,10 @@ final class AgentRun: ObservableObject, Identifiable {
     @Published var busy = false
     @Published var exitCode: Int32?
     private var proc: StreamingProcess?
+    /// More arguments for claude, such as an agent and extra folders.
+    var extraArgs: [String] = []
+    /// When set, its line goes before each message the user sends. The transcript shows only the user's text.
+    var contextLine: (() -> String)?
 
     init(taskId: String, kind: Kind, title: String) {
         self.id = "\(kind.rawValue)-\(taskId)"
@@ -56,6 +60,7 @@ final class AgentRun: ObservableObject, Identifiable {
                 isRunning = false; busy = false; onEnd(self); return
             }
             var args = ["-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "auto", "--permission-prompts", "none"]
+            args += extraArgs
             if kind == .chat { args += ["--input-format", "stream-json"] } else { args.append(prompt) }
             let p = StreamingProcess(executable: env.path, arguments: args, cwd: cwd, environment: env.env)
             p.onLine = { [weak self] l in self?.handle(l) }
@@ -82,7 +87,7 @@ final class AgentRun: ObservableObject, Identifiable {
         guard kind == .chat, isRunning, !busy, !t.isEmpty else { return }
         lines.append(AgentLine(kind: .you, text: t))
         busy = true
-        sendRaw(t)
+        if let ctx = contextLine?(), !ctx.isEmpty { sendRaw(ctx + "\n" + t) } else { sendRaw(t) }
     }
 
     private func sendRaw(_ text: String) {

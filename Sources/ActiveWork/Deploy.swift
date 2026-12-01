@@ -323,7 +323,10 @@ struct DeployButton: View {
             let job = repo.flatMap { store.latestJob(repo: $0) }.flatMap { j in (taskId == nil || j.taskId == nil || j.taskId == taskId) ? j : nil }
             HStack(spacing: 6) {
                 if let job { JobPill(job: job) }
-                Button(job?.state == .running ? "Deploying…" : "Deploy") { ui.on = true }
+                Button(job?.state == .running ? "Deploying…" : "Deploy") {
+                    ui.on = true
+                    store.setFocus(.init(kind: "deploy", id: repo ?? "", title: label, repo: repo, taskId: taskId))
+                }
                     .buttonStyle(QuietButton(color: Theme.ok))
             }
             .sheet(isPresented: $ui.on) {
