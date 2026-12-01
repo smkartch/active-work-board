@@ -95,6 +95,8 @@ struct QueueRow: Identifiable, Hashable {
     var ship: String? = nil
     var baseBranch: String? = nil
     var repoPath: String? = nil
+    /// The first paragraph under "## Goal", for context on Decide cards.
+    var goal: String? = nil
     /// False for a brief that is in ready/ but not in queue.md.
     var inQueue = true
 }

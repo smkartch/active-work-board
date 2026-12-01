@@ -41,6 +41,22 @@ struct DecideView: View {
                         .keyboardShortcut(ui.typing || ui.holdReason != nil ? nil : KeyboardShortcut.cancelAction)
                 }
                 .padding(.horizontal, 32).padding(.top, 18)
+                let unprepared = store.unpreparedTaskIds(cards)
+                if unprepared.count > 1 || store.isPreparing {
+                    HStack(spacing: 10) {
+                        Image(systemName: store.isPreparing ? "hourglass" : "wand.and.stars").foregroundStyle(Theme.info)
+                        Text(store.isPreparing ? "The refiner is turning open items into choices. Those cards update when it is done."
+                             : "\(cards.filter { $0.kind == .question && $0.options.isEmpty }.count) open items in \(unprepared.count) briefs have no choices yet.")
+                            .font(Theme.callout)
+                        Spacer()
+                        if !store.isPreparing {
+                            Button("Prepare them all") { store.prepareDecisions(unprepared) }.buttonStyle(QuietButton(color: Theme.info))
+                        }
+                    }
+                    .padding(10).frame(maxWidth: 760)
+                    .background(Theme.info.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
+                    .padding(.horizontal, 32).padding(.top, 8)
+                }
                 ProgressView(value: Double(max(0, done)), total: Double(max(1, done + list.count)))
                     .tint(Theme.accent).frame(maxWidth: 760).padding(.horizontal, 32).padding(.top, 8)
                 GeometryReader { geo in
@@ -214,13 +230,43 @@ struct CardView: View {
 
     @ViewBuilder var question: some View {
         let siblings = card.task.brief?.openQuestions.count ?? 1
-        Text(card.question ?? "").font(.system(size: Theme.s(19))).fixedSize(horizontal: false, vertical: true)
-        if siblings > 1 { Text("This brief has \(siblings) open questions. Each one is its own card.").font(Theme.caption).foregroundStyle(Theme.muted) }
-        if ui.typing || card.options.isEmpty {
+        if card.options.isEmpty {
+            // Not a decision yet: the item is a note from the brief. Show it as context, and offer to turn it into a choice.
+            VStack(alignment: .leading, spacing: 6) {
+                Text("The brief says").font(Theme.caption).foregroundStyle(Theme.muted)
+                Text(card.question ?? "").font(.system(size: Theme.s(16))).fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.warn.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
+        } else {
+            Text(card.question ?? "").font(.system(size: Theme.s(20), weight: .medium)).fixedSize(horizontal: false, vertical: true)
+            if !card.context.isEmpty { Text(card.context).font(.system(size: Theme.s(14))).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true) }
+        }
+        TaskContext(task: card.task)
+        if siblings > 1 { Text("This brief has \(siblings) open items. Each one is its own card.").font(Theme.caption).foregroundStyle(Theme.muted) }
+        if card.options.isEmpty && !ui.typing {
+            if store.isPreparing {
+                Label("The refiner is turning the open items into choices. This card comes back with buttons when it is done.", systemImage: "hourglass")
+                    .font(Theme.callout).foregroundStyle(Theme.info)
+            }
+            holdOr {
+                FlowRow {
+                    Button { store.prepareDecisions(store.unpreparedTaskIds()) } label: { KeyLabel("Turn this into a choice", key: "Return") }
+                        .buttonStyle(BigButton(primary: true, big: true)).keyboardShortcut(.defaultAction)
+                        .disabled(store.isPreparing)
+                        .help("The refiner reads the task, the code and the notes, then writes a short question with 2 to 4 choices. It does this for every open item with no choices.")
+                    Button { ui.typing = true } label: { KeyLabel("Type an answer", key: "T") }
+                        .buttonStyle(BigButton(big: true)).keyboardShortcut("t", modifiers: [])
+                    Button { store.workOnIt(card.task) } label: { KeyLabel("Do it myself", key: "W") }
+                        .buttonStyle(BigButton(big: true)).keyboardShortcut("w", modifiers: [])
+                    holdButton
+                }
+            }
+        } else if ui.typing {
             TextEditor(text: $ui.answer)
                 .font(.system(size: Theme.s(15)))
                 .scrollContentBackground(.hidden)
-                .frame(minHeight: 100).padding(8)
+                .frame(minHeight: 70, maxHeight: 160).padding(8)
                 .background(Theme.bg, in: RoundedRectangle(cornerRadius: 10))
                 .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.line))
                 .onAppear { ui.typing = true }
@@ -229,11 +275,11 @@ struct CardView: View {
                     .buttonStyle(BigButton(primary: true, big: true))
                     .keyboardShortcut(.return, modifiers: .command)
                     .disabled(ui.answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                if !card.options.isEmpty { Button("Back to the choices") { ui.typing = false }.buttonStyle(BigButton(big: true)) }
+                Button(card.options.isEmpty ? "Back" : "Back to the choices") { ui.typing = false }.buttonStyle(BigButton(big: true))
                 Button { store.refine(card.task.id, title: card.task.name); openTask(card.task.id) } label: { Text("Discuss it with the refiner") }
                     .buttonStyle(.plain).foregroundStyle(Theme.accent)
             }
-            Text("When every question has an answer, the refiner updates the brief in the background.").font(Theme.caption).foregroundStyle(Theme.muted)
+            Text("When every item has an answer, the refiner updates the brief in the background.").font(Theme.caption).foregroundStyle(Theme.muted)
         } else {
             FlowRow {
                 ForEach(Array(card.options.prefix(9).enumerated()), id: \.offset) { i, o in
@@ -278,6 +324,26 @@ struct CardView: View {
         if lw.dirty > 0 { parts.append("\(lw.dirty) changed file\(lw.dirty == 1 ? "" : "s") not committed") }
         let state = Store.decisionWord(r.state).lowercased()
         return "This result is marked \(state), but its worktree has " + parts.joined(separator: " and ") + ". If the worktree goes, this work is lost."
+    }
+}
+
+/// What the task is about, from its brief, so a card makes sense without other context.
+struct TaskContext: View {
+    let task: TaskInfo
+    var body: some View {
+        if let goal = task.brief?.goal {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    Text("About this task").font(Theme.caption).foregroundStyle(Theme.muted)
+                    if let size = task.brief?.size { Text(size).font(Theme.caption).foregroundStyle(Theme.muted) }
+                    Spacer()
+                    BriefButton(taskId: task.id)
+                }
+                Text(goal).font(.system(size: Theme.s(13))).fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.bg.opacity(0.6), in: RoundedRectangle(cornerRadius: 10))
+        }
     }
 }
 

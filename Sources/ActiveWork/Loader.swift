@@ -146,6 +146,25 @@ final class Loader {
         row.ship = front["ship"]; row.baseBranch = front["base_branch"]
         if let n = front["task_name"], !n.isEmpty { row.taskName = n }
         row.openQuestions = Loader.openQuestions(body)
+        row.goal = Loader.firstParagraph(of: "goal", in: body)
+    }
+
+    /// The first paragraph under "## <name>", as one line.
+    static func firstParagraph(of name: String, in body: String) -> String? {
+        var inSection = false
+        var lines: [String] = []
+        for raw in body.components(separatedBy: "\n") {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            if line.hasPrefix("## ") {
+                if inSection { break }
+                inSection = line.dropFirst(3).lowercased().hasPrefix(name)
+                continue
+            }
+            guard inSection else { continue }
+            if line.isEmpty { if lines.isEmpty { continue } else { break } }
+            lines.append(line)
+        }
+        return lines.isEmpty ? nil : lines.joined(separator: " ")
     }
 
     static func frontMatter(_ text: String) -> ([String: String], String) {

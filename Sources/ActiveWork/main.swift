@@ -148,6 +148,17 @@ if let i = CommandLine.arguments.firstIndex(of: "--check-deploy") {
         store.decide(r, "approved", task: l1, cardKey: "x"); store.flushPending()
         check(store.loader.readDecisionFile(r.id)?.ship == "pr", "a task whose brief says ship: pr writes ship=pr")
     }
+    // 3b. Open items with no choices: the card splits nothing, and Prepare starts one refiner run for all of them.
+    let open = cards.filter { $0.kind == .question && $0.options.isEmpty }
+    check(!open.isEmpty && open.allSatisfy { $0.context.isEmpty }, "an item with no choices is an open item, shown whole")
+    let chosen = cards.first { $0.kind == .question && !$0.options.isEmpty }
+    check(chosen?.question?.hasSuffix("?") == true, "a choice card shows a short question")
+    check(store.unpreparedTaskIds(cards) == ["t02"], "the unprepared briefs are found (\(store.unpreparedTaskIds(cards)))")
+    store.prepareDecisions(store.unpreparedTaskIds(cards))
+    let prep = store.agentRun(.run, Store.prepareRunId)?.lines.first?.text ?? ""
+    check(prep.contains("t02") && prep.contains("(options:") && !prep.contains("/.claude/overnight"), "Prepare asks the refiner for choices, on this board")
+    store.agentRuns[Store.prepareRunId.isEmpty ? "" : "run-" + Store.prepareRunId] = nil
+    check(Store.splitQuestion("Which CI? Bitbucket is in use. We suggest it.") == ("Which CI?", "Bitbucket is in use. We suggest it."), "a question splits from its context")
     // 4. Answer the questions: each answer is a note with its question; the last one starts the refiner (not run here).
     cards = store.decideCards()
     let qs = cards.filter { $0.kind == .question }

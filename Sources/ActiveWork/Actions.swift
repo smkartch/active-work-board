@@ -128,6 +128,31 @@ extension Store {
                    prompt: "Refine task \(id) for the agent flow. Do not ask me anything: my answers to the brief's open questions are notes in \(notes)/ (the notes with a `question` field). Write each answer into the brief, remove the questions that are answered, and mark those notes as read, as the \"Notes\" section of the board data says. If the brief then passes the clarity rules, set its status to ready.")
     }
 
+    static let prepareRunId = "prepare-decisions"
+
+    /// True while the refiner rewrites open items as decisions.
+    var isPreparing: Bool { agentRun(.run, Store.prepareRunId)?.isRunning == true }
+
+    /// Asks the refiner, in the background, to rewrite the open items of these briefs as decisions:
+    /// one question each, with context, and 2 to 4 choices with the recommended one first.
+    func prepareDecisions(_ taskIds: [String]) {
+        let ids = Array(Set(taskIds.map(Board.safeId))).filter { !$0.isEmpty }.sorted()
+        guard !ids.isEmpty else { return }
+        let home = { (u: URL) in u.path.replacingOccurrences(of: NSHomeDirectory(), with: "~") }
+        let briefs = ids.map { home(loader.root.appendingPathComponent("ready/\($0).md")) }.joined(separator: ", ")
+        let prompt = """
+        Refine tasks \(ids.joined(separator: ", ")) for the agent flow, without asking me anything. Change only the "## Open questions" section of these briefs: \(briefs).
+        I answer each open item in the Active Work app as a card, in a few seconds, with no other context. Rewrite each item so I can decide it from the card alone:
+        - One line per item, in this form: `<short question>? <one or two sentences: why it matters, what you found, and what you recommend>. (options: <recommended choice> | <other choice> | ...)`.
+        - 2 to 4 choices, each 1 to 5 words, the recommended choice first.
+        - An item that says a person must act becomes a choice about who or when, for example "Who sets up the test accounts? ... (options: I do it this week | Ask the platform team | Park the task)".
+        - Read the task in ClickUp, the brief, the repo and the notes in \(home(loader.notesDir))/<task id>/ for the facts. Keep to my standing decisions there.
+        - Merge items that ask the same thing. Do not answer the items yourself. Do not change any other section, and keep `status: draft`.
+        End with one line for each brief: how many items it has now.
+        """
+        startAgent(.run, taskId: Store.prepareRunId, title: "Prepare decisions", prompt: prompt)
+    }
+
     // MARK: Holds
 
     func hold(_ card: DecideCard, reason: String) {

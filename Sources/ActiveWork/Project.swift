@@ -310,6 +310,8 @@ struct DecideCard: Identifiable, Hashable {
     var task: TaskInfo
     var row: ItemRow? = nil
     var question: String? = nil
+    /// The sentence or two after the question: why it matters, and the refiner's advice.
+    var context: String = ""
     var options: [String] = []
     var message: String = ""
     var local: LocalWork? = nil
@@ -322,7 +324,7 @@ struct DecideCard: Identifiable, Hashable {
         case .runFailed: return "A run needs your call"
         case .review: return "Review a result"
         case .createPR: return "Create a pull request"
-        case .question: return "Answer a brief question"
+        case .question: return options.isEmpty ? "Open item in the brief" : "Make a choice"
         case .refine: return "Finish the brief"
         case .needsMe: return "Needs you"
         }
@@ -358,7 +360,8 @@ extension Store {
                 let answered = Set((snapshot.notes[t.id] ?? []).compactMap { $0.question })
                 for q in b.openQuestions where !answered.contains(q) {
                     let (text, options) = Store.splitOptions(q)
-                    out.append((5, DecideCard(key: "q-\(t.id)-\(Store.hash(q))", kind: .question, task: t, question: text, options: options)))
+                    let (head, context) = options.isEmpty ? (text, "") : Store.splitQuestion(text)
+                    out.append((5, DecideCard(key: "q-\(t.id)-\(Store.hash(q))", kind: .question, task: t, question: head, context: context, options: options)))
                 }
             }
             // A draft brief with no open question left still needs the user: it must become ready.
@@ -379,12 +382,24 @@ extension Store {
             .filter { !pendingKeys.contains($0.key) }
     }
 
+    /// The tasks whose open items have no choices yet.
+    func unpreparedTaskIds(_ cards: [DecideCard]? = nil) -> [String] {
+        Array(Set((cards ?? decideCards()).filter { $0.kind == .question && $0.options.isEmpty }.map { $0.task.id })).sorted()
+    }
+
     /// "Use one account or two? (options: One account | Two accounts)" → the question and its options.
     static func splitOptions(_ q: String) -> (String, [String]) {
         guard let m = q.range(of: #"\((options|choices):\s*([^)]*)\)\s*\.?$"#, options: [.regularExpression, .caseInsensitive]) else { return (q, []) }
         let inner = q[m].drop(while: { $0 != ":" }).dropFirst().dropLast(q[m].hasSuffix(".") ? 2 : 1)
         let opts = inner.components(separatedBy: CharacterSet(charactersIn: "|/")).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         return (String(q[..<m.lowerBound]).trimmingCharacters(in: .whitespaces), opts)
+    }
+
+    /// "Which CI system? Bitbucket is in use. We suggest it." → ("Which CI system?", "Bitbucket is in use. We suggest it.").
+    /// A line with no question mark stays whole.
+    static func splitQuestion(_ s: String) -> (String, String) {
+        guard let q = s.range(of: "? ") else { return (s, "") }
+        return (String(s[..<q.lowerBound]) + "?", String(s[q.upperBound...]).trimmingCharacters(in: .whitespaces))
     }
 
     /// A short, stable hash (FNV-1a), for card keys.
