@@ -18,14 +18,38 @@ final class Store: ObservableObject {
             Task { @MainActor in self?.reload() }
         }
         refreshMerged()
+        refreshLocalWork()
         mergeTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.refreshMerged() }
+            Task { @MainActor in self?.refreshMerged(); self?.refreshLocalWork() }
+        }
+        pendingTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.firePending() }
+        }
+        // For tests: ACTIVE_WORK_SNAPSHOT=<file.png> saves an image of the window every 2 seconds.
+        // The app draws its own window, so this needs no screen recording permission.
+        if let path = ProcessInfo.processInfo.environment["ACTIVE_WORK_SNAPSHOT"], !path.isEmpty {
+            Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
+                Task { @MainActor in
+                    guard let v = NSApp.windows.first(where: { $0.isVisible })?.contentView,
+                          let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
+                    v.cacheDisplay(in: v.bounds, to: rep)
+                    try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+                }
+            }
         }
     }
 
     private var mergeTimer: Timer?
     /// Result IDs whose branch is merged into the base branch on origin. Filled by refreshMerged().
     @Published var merged: Set<String> = []
+    /// Result ID → its worktree's local state, for results whose work may exist only on this Mac. Filled by refreshLocalWork().
+    @Published var localWork: [String: LocalWork] = [:]
+    /// Actions the user took that wait out the Undo time before they are written. See Actions.swift.
+    @Published var pending: [PendingAction] = []
+    var pendingKeys: Set<String> { Set(pending.map { $0.cardKey }) }
+    var pendingTimer: Timer?
+    /// True in the self-test: startAgent records the run and its prompt, and starts nothing.
+    var dryRunAgents = false
 
     func reload() {
         snapshot = loader.load()
@@ -60,16 +84,6 @@ final class Store: ObservableObject {
             self?.refreshMerged()
             if job.state == .succeeded { Notify.post("Deployed \(job.tag) to \(job.target)", job.repo) }
             else { Notify.post("Deploy \(job.state == .cancelled ? "stopped" : "failed"): \(job.repo)", "Open Active Work to see the log.") }
-        }
-    }
-
-    func decide(_ row: ItemRow, _ decision: String, note: String) {
-        do {
-            try loader.writeDecision(itemId: row.id, decision: decision, note: note)
-            flash[row.id] = decision == "new" ? "Moved back to review." : "Saved."
-            reload()
-        } catch {
-            flash[row.id] = "The decision did not save: \(error.localizedDescription)"
         }
     }
 
@@ -109,7 +123,7 @@ final class Store: ObservableObject {
 
     /// Writes board/app-state.json. Only the app writes it; the side panel's agent reads it.
     func writeAppState() {
-        let dir = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".claude/overnight/board")
+        let dir = loader.boardDir
         struct State: Codable { var tab: String; var focus: Focus?; var updatedAt: String }
         let state = State(tab: tab, focus: focus, updatedAt: ISO8601DateFormatter().string(from: Date()))
         let enc = JSONEncoder(); enc.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -127,6 +141,8 @@ final class Store: ObservableObject {
         if let r = agentRun(kind, taskId), r.isRunning { return r }
         let r = AgentRun(taskId: taskId, kind: kind, title: title)
         agentRuns[r.id] = r
+        // Tests record the run but never start Claude.
+        if dryRunAgents { r.lines.append(AgentLine(kind: .you, text: prompt)); return r }
         r.start(prompt: prompt, cwd: Loader.repoFolder) { [weak self] run in
             self?.objectWillChange.send()
             self?.reload()
@@ -194,6 +210,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @MainActor static weak var store: Store?
 
     @MainActor func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        // A decision that waits out its Undo time is the user's click: write it now, before the app quits.
+        AppDelegate.store?.flushPending()
         guard let store = AppDelegate.store, store.runningDeploys > 0 || store.runningAgents > 0 else { return .terminateNow }
         let a = NSAlert()
         a.messageText = "Work is still running"

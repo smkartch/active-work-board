@@ -1,0 +1,18 @@
+{
+  "taskId": "t01",
+  "taskName": "P0.1 \u2014 Package skeleton",
+  "taskUrl": "https://app.clickup.com/t/t01",
+  "repo": "/Users/demo/code/example-app",
+  "branch": "demo/t01",
+  "worktree": "/nonexistent/t01",
+  "kind": "change",
+  "verdict": "ready",
+  "rounds": 1,
+  "model": "sonnet",
+  "effort": "medium",
+  "summary": "Example summary of what changed and why.",
+  "findings": [],
+  "runDate": "2026-11-20",
+  "createdAt": "2026-11-20T12:00:00Z",
+  "shipStatus": "not-needed"
+}

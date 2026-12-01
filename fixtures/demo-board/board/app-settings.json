@@ -1,0 +1,8 @@
+{
+  "projects": {
+    "p1": {
+      "ship": "merge"
+    }
+  },
+  "holds": {}
+}

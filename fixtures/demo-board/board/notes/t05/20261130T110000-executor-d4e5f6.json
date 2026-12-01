@@ -1,0 +1,11 @@
+{
+  "id": "20261130T110000-executor-d4e5f6",
+  "taskId": "t05",
+  "author": "executor",
+  "kind": "reply",
+  "text": "Done: the tests now start the mock server.",
+  "at": "2026-11-30T11:00:00.000Z",
+  "replyTo": [
+    "20261130T100000-you-a1b2c3"
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "taskId": "ph1",
+  "taskName": "P1 \u2014 Features",
+  "taskUrl": "https://app.clickup.com/t/ph1",
+  "lane": "active",
+  "clickupStatus": "to do",
+  "note": "",
+  "needsMe": "",
+  "agent": "",
+  "blockedBy": "",
+  "updatedAt": "2026-12-01T10:00:00Z",
+  "assigned": false,
+  "projectId": "p1",
+  "projectName": "INITIATIVE - Example Platform",
+  "parentId": "p1"
+}

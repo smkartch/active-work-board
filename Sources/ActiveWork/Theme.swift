@@ -83,6 +83,8 @@ struct Pill: View {
             .foregroundStyle(color)
             .padding(.horizontal, 9).padding(.vertical, 3)
             .background(color.opacity(0.14), in: Capsule())
+            .lineLimit(1)
+            .fixedSize()
     }
 }
 

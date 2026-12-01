@@ -1,0 +1,16 @@
+{
+  "taskId": "ph0",
+  "taskName": "P0 \u2014 Foundations",
+  "taskUrl": "https://app.clickup.com/t/ph0",
+  "lane": "active",
+  "clickupStatus": "in progress",
+  "note": "",
+  "needsMe": "",
+  "agent": "",
+  "blockedBy": "",
+  "updatedAt": "2026-12-01T10:00:00Z",
+  "assigned": false,
+  "projectId": "p1",
+  "projectName": "INITIATIVE - Example Platform",
+  "parentId": "p1"
+}

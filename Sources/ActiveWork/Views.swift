@@ -1,536 +1,432 @@
 import SwiftUI
 
-enum Tab: String, CaseIterable { case now = "Now", review = "To review", queue = "Queue" }
+enum Page: String { case home = "Projects", decide = "Decide" }
+
+/// View state held in objects, because the command line tools lack the SwiftUI @State macro plugin.
+final class Flag: ObservableObject { @Published var on = false }
+final class TextBox: ObservableObject { @Published var text = "" }
 
 struct ContentView: View {
     @EnvironmentObject var store: Store
-    @AppStorage("tab") private var tabRaw = Tab.now.rawValue
+    @AppStorage("page") private var pageRaw = Page.home.rawValue
+    /// The task that the detail panel shows. Empty when the panel is closed.
+    @AppStorage("selectedTask") private var selected = ""
     @StateObject private var syncLog = Flag()
     @AppStorage("claudePanel") private var showPanel = false
     @AppStorage(Theme.scaleKey) private var textScale = 1.25
-    private var tab: Tab { Tab(rawValue: tabRaw) ?? .now }
+    private var page: Page { Page(rawValue: pageRaw) ?? .home }
 
     var body: some View {
-        let s = store.snapshot
-        let needs = Board.needs(s, done: Set(s.items.filter { store.stage($0)?.isDone == true }.map { $0.id }))
+        let tasks = store.tasks()
+        let cards = store.decideCards(tasks: tasks)
         HStack(spacing: 0) {
-        VStack(alignment: .leading, spacing: 0) {
-            header(needs: needs, s: s)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
-                    switch tab {
-                    case .now: NowView(needs: needs, goToReview: { tabRaw = Tab.review.rawValue })
-                    case .review: ReviewView()
-                    case .queue: QueueView()
+            VStack(alignment: .leading, spacing: 0) {
+                header(cards: cards)
+                switch page {
+                case .home:
+                    HStack(spacing: 0) {
+                        ScrollView {
+                            HomeView(tasks: tasks, cards: cards, select: { select($0, tasks) }, decide: { pageRaw = Page.decide.rawValue }, selected: selected)
+                                .padding(.horizontal, 24).padding(.vertical, 20)
+                                .frame(maxWidth: 820, alignment: .leading)
+                                .frame(maxWidth: .infinity)
+                        }
+                        .frame(minWidth: 460)
+                        if let t = tasks[selected] {
+                            Rectangle().fill(Theme.line).frame(width: 1)
+                            TaskDetail(task: t, close: { selected = "" })
+                                .frame(minWidth: 400, idealWidth: 480, maxWidth: 600)
+                                .id(t.id)
+                        }
                     }
-                    if !s.problems.isEmpty {
-                        Text("Some files could not be read: " + s.problems.joined(separator: "; "))
-                            .font(Theme.caption).foregroundStyle(Theme.warn)
-                    }
+                case .decide:
+                    DecideView(cards: cards, leave: { pageRaw = Page.home.rawValue }, openTask: { id in
+                        selected = id; pageRaw = Page.home.rawValue
+                    })
                 }
-                .padding(.horizontal, 24).padding(.vertical, 20)
-                .frame(maxWidth: 820, alignment: .leading)
-                .frame(maxWidth: .infinity)
             }
-        }
-        if showPanel {
-            Rectangle().fill(Theme.line).frame(width: 1)
-            ClaudePanel()
-        }
+            .overlay(alignment: .bottom) { UndoBar() }
+            if showPanel {
+                Rectangle().fill(Theme.line).frame(width: 1)
+                ClaudePanel()
+            }
         }
         .background(Theme.bg)
         .foregroundStyle(Theme.ink)
-        // The default size for text with no font of its own, and larger controls (pickers, segmented tabs).
+        // The default size for text with no font of its own, and larger controls.
         .font(.system(size: Theme.bodySize))
         .controlSize(.large)
         // Redraw everything when the text size changes.
         .id(textScale)
-        .onAppear { store.tab = tab.rawValue }
-        .onChange(of: tabRaw) { _, t in store.tab = t }
+        .onAppear { store.tab = page.rawValue }
+        .onChange(of: pageRaw) { _, t in store.tab = t }
     }
 
-    @ViewBuilder func header(needs: [Need], s: Snapshot) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 14) {
-                Circle().trim(from: 0.04, to: 0.93)
-                    .stroke(Theme.accent.opacity(0.85), style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                    .rotationEffect(.degrees(-70))
-                    .frame(width: 34, height: 34)
-                Text("Active Work").font(.system(size: Theme.s(28), weight: .regular))
-                Spacer()
-                if let run = store.agentRun(.run, "status-sync") {
-                    AgentStatusPill(run: run)
-                    Button("Log") { syncLog.on = true }.buttonStyle(QuietButton(color: Theme.info))
-                }
-                Button(showPanel ? "Hide Claude" : "Claude") { showPanel.toggle() }
-                    .buttonStyle(QuietButton(color: Theme.accent))
-                    .keyboardShortcut("j", modifiers: .command)
-                    .help("Opens a chat with Claude at the side (⌘J).")
-                Button(store.agentRun(.run, "status-sync")?.isRunning == true ? "Syncing…" : "Sync now") {
-                    store.startAgent(.run, taskId: "status-sync", title: "Sync ClickUp statuses", prompt: "Sync my task statuses.")
-                }
-                .buttonStyle(QuietButton())
-                .disabled(store.agentRun(.run, "status-sync")?.isRunning == true)
-                .help("Runs the status sync now: ClickUp statuses move forward from git, and the lanes update.")
-                .sheet(isPresented: $syncLog.on) {
-                    if let run = store.agentRun(.run, "status-sync") { AgentLogSheet(run: run, close: { syncLog.on = false }) }
-                }
-            }
-            HStack(spacing: 22) {
-                stat(needs.count, "need you", needs.isEmpty ? Theme.ok : Theme.accent)
-                stat(Board.running(s).count, "agents running", Theme.info)
-                stat(s.queue.filter { $0.status == "ready" }.count, "ready to run", Theme.ok)
-                stat(s.work.filter { $0.lane == "active" }.count, "active tasks", Theme.ink)
-            }
-            Picker("", selection: $tabRaw) {
-                ForEach(Tab.allCases, id: \.self) { t in
-                    Text(t == .now && !needs.isEmpty ? "Now (\(needs.count))" : t.rawValue).tag(t.rawValue)
-                }
-            }
-            .pickerStyle(.segmented).labelsHidden().frame(maxWidth: 360)
+    func select(_ id: String, _ tasks: [String: TaskInfo]) {
+        selected = selected == id ? "" : id
+        if let t = tasks[id], !selected.isEmpty {
+            store.setFocus(.init(kind: "task", id: t.id, title: t.name, repo: t.repo, branch: t.latest?.item.branch, taskId: t.id))
         }
-        .padding(.horizontal, 24).padding(.top, 20).padding(.bottom, 12)
-        .frame(maxWidth: 820, alignment: .leading)
-        .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder func header(cards: [DecideCard]) -> some View {
+        HStack(spacing: 14) {
+            Circle().trim(from: 0.04, to: 0.93)
+                .stroke(Theme.accent.opacity(0.85), style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                .rotationEffect(.degrees(-70))
+                .frame(width: 30, height: 30)
+            Text("Active Work").font(.system(size: Theme.s(24), weight: .regular))
+            Spacer(minLength: 12)
+            PageButton(title: "Projects", selected: page == .home) { pageRaw = Page.home.rawValue }
+                .keyboardShortcut("1", modifiers: .command)
+            PageButton(title: cards.isEmpty ? "Decide" : "Decide · \(cards.count)", selected: page == .decide, hot: !cards.isEmpty) { pageRaw = Page.decide.rawValue }
+                .keyboardShortcut("2", modifiers: .command)
+                .help("One decision at a time (⌘2).")
+            Spacer(minLength: 12)
+            if let run = store.agentRun(.run, "status-sync") {
+                AgentStatusPill(run: run)
+                Button("Log") { syncLog.on = true }.buttonStyle(QuietButton(color: Theme.info))
+            }
+            Button(store.agentRun(.run, "status-sync")?.isRunning == true ? "Syncing…" : "Sync now") {
+                store.startAgent(.run, taskId: "status-sync", title: "Sync ClickUp statuses", prompt: "Sync my task statuses.")
+            }
+            .buttonStyle(QuietButton())
+            .disabled(store.agentRun(.run, "status-sync")?.isRunning == true)
+            .help("Runs the status sync now: ClickUp statuses move forward from git, and the projects update.")
+            .sheet(isPresented: $syncLog.on) {
+                if let run = store.agentRun(.run, "status-sync") { AgentLogSheet(run: run, close: { syncLog.on = false }) }
+            }
+            Button(showPanel ? "Hide Claude" : "Claude") { showPanel.toggle() }
+                .buttonStyle(QuietButton(color: Theme.accent))
+                .keyboardShortcut("j", modifiers: .command)
+                .help("Opens a chat with Claude at the side (⌘J).")
+        }
+        .padding(.horizontal, 24).padding(.vertical, 14)
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
     }
+}
 
-    func stat(_ n: Int, _ label: String, _ color: Color) -> some View {
-        HStack(spacing: 4) {
-            Text("\(n)").font(.system(size: Theme.s(15), weight: .semibold)).monospacedDigit().foregroundStyle(color)
-            Text(label).font(.system(size: Theme.s(13))).foregroundStyle(Theme.muted)
+struct PageButton: View {
+    let title: String
+    let selected: Bool
+    var hot = false
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Text(title).font(.system(size: Theme.s(14), weight: .semibold))
+                .padding(.horizontal, 16).padding(.vertical, 7)
+                .foregroundStyle(selected ? Theme.bg : (hot ? Theme.accent : Theme.muted))
+                .background(selected ? Theme.accent : Color.clear, in: Capsule())
+                .overlay(Capsule().stroke(selected ? Theme.accent : (hot ? Theme.accent : Theme.line), lineWidth: 1))
+                .contentShape(Capsule())
+        }.buttonStyle(.plain)
+    }
+}
+
+// MARK: Undo
+
+/// The bar at the bottom of the window while a decision waits out its Undo time.
+struct UndoBar: View {
+    @EnvironmentObject var store: Store
+    var body: some View {
+        if let a = store.pending.last {
+            TimelineView(.periodic(from: .now, by: 0.5)) { ctx in
+                let left = max(0, Int(a.fireAt.timeIntervalSince(ctx.date).rounded(.up)))
+                HStack(spacing: 14) {
+                    Text(a.label).font(.system(size: Theme.s(13))).lineLimit(2)
+                    if store.pending.count > 1 { Text("+\(store.pending.count - 1) more").font(Theme.caption).foregroundStyle(Theme.bg.opacity(0.8)) }
+                    Spacer(minLength: 8)
+                    Text("\(left)s").font(.system(size: Theme.s(12)).monospacedDigit()).foregroundStyle(Theme.bg.opacity(0.8))
+                    Button("Undo") { store.undo(a.id) }
+                        .buttonStyle(PrimaryButton(color: Theme.bg.opacity(0.25)))
+                        .keyboardShortcut("z", modifiers: .command)
+                }
+                .foregroundStyle(Theme.bg)
+                .padding(.horizontal, 18).padding(.vertical, 10)
+                .background(Theme.ink.opacity(0.92), in: RoundedRectangle(cornerRadius: 12))
+                .frame(maxWidth: 640)
+                .padding(.bottom, 16).padding(.horizontal, 24)
+            }
         }
     }
 }
 
-// MARK: Sections that fold
+// MARK: Home
 
-struct FoldSection<Content: View>: View {
-    let key: String
-    let title: String
-    let count: Int
-    var sub: String = ""
-    @AppStorage("collapsed") private var collapsed = ""
-    @ViewBuilder var content: Content
-
-    var isOpen: Bool { !collapsed.split(separator: ",").map(String.init).contains(key) }
+struct HomeView: View {
+    @EnvironmentObject var store: Store
+    let tasks: [String: TaskInfo]
+    let cards: [DecideCard]
+    let select: (String) -> Void
+    let decide: () -> Void
+    let selected: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Button {
-                var set = Set(collapsed.split(separator: ",").map(String.init))
-                if set.contains(key) { set.remove(key) } else { set.insert(key) }
-                collapsed = set.sorted().joined(separator: ",")
-            } label: {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Image(systemName: "chevron.down").font(.system(size: Theme.s(10), weight: .semibold))
-                        .rotationEffect(.degrees(isOpen ? 0 : -90))
-                    Text(title.uppercased()).font(.system(size: Theme.s(11), weight: .semibold)).kerning(0.9)
-                    Text("\(count)").font(.system(size: Theme.s(11), weight: .semibold)).foregroundStyle(Theme.ink)
-                    if !sub.isEmpty { Text("— " + sub).font(.system(size: Theme.s(12))) }
+        let projects = Projects.build(store, tasks: tasks)
+        VStack(alignment: .leading, spacing: 18) {
+            NeedsStrip(cards: cards, decide: decide)
+            if projects.isEmpty {
+                Card { Text("No tasks yet. The status sync fills this list from ClickUp each hour. Use Sync now to run it at once.").foregroundStyle(Theme.muted) }
+            }
+            ForEach(projects) { p in ProjectCard(project: p, select: select, selected: selected) }
+            HStack {
+                if let t = store.lastLoad { Text("Updated at \(t.formatted(date: .omitted, time: .shortened)).") }
+                Spacer()
+                Text("Click a task for its details. ↗ opens it in ClickUp.")
+            }
+            .font(Theme.caption).foregroundStyle(Theme.muted)
+            if !store.snapshot.problems.isEmpty {
+                Text("Some files could not be read: " + store.snapshot.problems.joined(separator: "; ")).font(Theme.caption).foregroundStyle(Theme.warn)
+            }
+        }
+    }
+}
+
+/// The short list of decisions at the top of the home screen. A click starts the Decide page.
+struct NeedsStrip: View {
+    @EnvironmentObject var store: Store
+    let cards: [DecideCard]
+    let decide: () -> Void
+
+    var body: some View {
+        if cards.isEmpty {
+            HStack {
+                Image(systemName: "checkmark.circle").foregroundStyle(Theme.ok)
+                Text("Nothing needs you right now.").foregroundStyle(Theme.ok)
+                Spacer()
+                let running = store.tasks().values.filter { store.state($0).isRunning }.count
+                if running > 0 { Text("\(running) agent\(running == 1 ? "" : "s") running").font(Theme.callout).foregroundStyle(Theme.info) }
+            }
+            .padding(14).background(Theme.sunk, in: RoundedRectangle(cornerRadius: 14))
+        } else {
+            Button(action: decide) {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("Needs you · \(cards.count)").font(.system(size: Theme.s(15), weight: .semibold))
+                        Spacer()
+                        Text("Start deciding →").font(.system(size: Theme.s(13), weight: .semibold))
+                    }
+                    ForEach(cards.prefix(3)) { c in
+                        HStack(spacing: 8) {
+                            Text(c.title + ":").foregroundStyle(Theme.muted).lineLimit(1).fixedSize()
+                            Text(c.task.name).lineLimit(1)
+                            Spacer(minLength: 8)
+                            Text(store.breadcrumb(c.task)).font(Theme.caption).foregroundStyle(Theme.muted).lineLimit(1)
+                        }.font(Theme.callout)
+                    }
+                    if cards.count > 3 { Text("and \(cards.count - 3) more").font(Theme.caption).foregroundStyle(Theme.muted) }
                 }
-                .foregroundStyle(Theme.muted)
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Theme.warn.opacity(0.13), in: RoundedRectangle(cornerRadius: 14))
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.warn.opacity(0.5)))
+                .contentShape(RoundedRectangle(cornerRadius: 14))
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Theme.ink)
+        }
+    }
+}
+
+extension Store {
+    /// "Example Platform › P0" for a task in a project; "Other work" otherwise.
+    func breadcrumb(_ t: TaskInfo) -> String {
+        guard let p = t.projectId, p != t.id else { return "Other work" }
+        let all = tasks()
+        let pname = Projects.cleanName(all[p]?.name ?? t.work?.projectName ?? p)
+        guard let ph = t.phaseId else { return pname }
+        let phname = all[ph]?.name ?? t.work?.phaseName ?? ph
+        return pname + " › " + (phname.components(separatedBy: " — ").first ?? phname)
+    }
+}
+
+/// Which projects and phases the user folded or opened. Each key flips its default.
+final class Folds {
+    static func isOpen(_ key: String, defaultOpen: Bool, in raw: String) -> Bool {
+        let flipped = raw.split(separator: ",").map(String.init).contains(key)
+        return defaultOpen != flipped
+    }
+    static func toggle(_ key: String, in raw: inout String) {
+        var set = Set(raw.split(separator: ",").map(String.init))
+        if set.contains(key) { set.remove(key) } else { set.insert(key) }
+        raw = set.sorted().joined(separator: ",")
+    }
+}
+
+struct ProjectCard: View {
+    @EnvironmentObject var store: Store
+    let project: ProjectGroup
+    let select: (String) -> Void
+    let selected: String
+    @AppStorage("folds") private var folds = ""
+    @StateObject private var notes = Flag()
+
+    var body: some View {
+        let all = project.allTasks
+        let done = all.filter { store.state($0).isDone }.count
+        let needs = all.filter { store.state($0).needsYou }.count
+        let open = Folds.isOpen("p-" + project.id, defaultOpen: true, in: folds)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 10) {
+                Button { Folds.toggle("p-" + project.id, in: &folds) } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "chevron.down").font(.system(size: Theme.s(11), weight: .semibold))
+                            .rotationEffect(.degrees(open ? 0 : -90)).foregroundStyle(Theme.muted)
+                        Text(project.name).font(.system(size: Theme.s(16), weight: .semibold)).lineLimit(1)
+                        if needs > 0 { Pill(text: "\(needs) need\(needs == 1 ? "s" : "") you", color: Theme.warn) }
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                Spacer()
+                if !project.isOther {
+                    Button("Notes") { notes.on = true }.buttonStyle(.plain).font(.system(size: Theme.s(11), weight: .medium)).foregroundStyle(Theme.accent)
+                        .help("Notes and standing decisions for the whole project. Agents read them for every task in it.")
+                    ShipMenu(projectId: project.id)
+                }
+                if let u = project.url { ClickUpLink(url: u) }
+            }
+            if !project.isOther {
+                ProgressRow(done: done, total: all.count).padding(.top, 8)
+            }
+            if open {
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(project.phases) { ph in PhaseView(phase: ph, single: project.phases.count == 1, select: select, selected: selected) }
+                }.padding(.top, 12)
+            }
+        }
+        .padding(16)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.line))
+        .sheet(isPresented: $notes.on) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Text(project.name + " · project notes").font(.system(size: Theme.s(16), weight: .semibold))
+                    Spacer()
+                    Button("Done") { notes.on = false }.buttonStyle(PrimaryButton()).keyboardShortcut(.defaultAction)
+                }
+                ScrollView { NotesView(task: TaskInfo(id: project.id, name: project.name, url: project.url)) }
+            }
+            .padding(20).frame(minWidth: 560, minHeight: 460)
+            .background(Theme.bg).foregroundStyle(Theme.ink).environmentObject(store)
+        }
+    }
+}
+
+/// The project's ship setting: pull requests, or merge with no pull request.
+struct ShipMenu: View {
+    @EnvironmentObject var store: Store
+    let projectId: String
+    var body: some View {
+        let mode = store.snapshot.settings.projects[projectId]?.ship ?? "pr"
+        Menu {
+            Button("Pull requests: approve opens a draft PR") { store.setShip(projectId: projectId, "pr") }
+            Button("No pull requests: approve merges into the base branch and pushes") { store.setShip(projectId: projectId, "merge") }
+        } label: {
+            Text(mode == "merge" ? "No PR · merge" : "Pull requests").font(.system(size: Theme.s(11), weight: .medium))
+        }
+        .menuStyle(.borderlessButton).fixedSize()
+        .help("How Approve ships the results of this project. A brief's `ship:` line overrides it for one task.")
+    }
+}
+
+struct ProgressRow: View {
+    let done: Int
+    let total: Int
+    var body: some View {
+        HStack(spacing: 10) {
+            GeometryReader { g in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Theme.sunk)
+                    Capsule().fill(Theme.ok).frame(width: total == 0 ? 0 : g.size.width * CGFloat(done) / CGFloat(total))
+                }
+            }.frame(height: 7)
+            Text("\(done) of \(total) done").font(Theme.caption).foregroundStyle(Theme.muted).fixedSize()
+        }
+    }
+}
+
+struct PhaseView: View {
+    @EnvironmentObject var store: Store
+    let phase: PhaseGroup
+    let single: Bool
+    let select: (String) -> Void
+    let selected: String
+    @AppStorage("folds") private var folds = ""
+
+    var body: some View {
+        let done = phase.tasks.filter { store.state($0).isDone }.count
+        // A finished phase starts folded, and so do the watching and parked groups.
+        let open = single || Folds.isOpen("ph-" + phase.id, defaultOpen: !phase.folded && done < phase.tasks.count, in: folds)
+        VStack(alignment: .leading, spacing: 4) {
+            if !single {
+                Button { Folds.toggle("ph-" + phase.id, in: &folds) } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "chevron.down").font(.system(size: Theme.s(9), weight: .semibold)).rotationEffect(.degrees(open ? 0 : -90))
+                        Text(phase.name).font(.system(size: Theme.s(13), weight: .semibold)).lineLimit(1)
+                        Spacer()
+                        Text("\(done)/\(phase.tasks.count)").font(Theme.caption).monospacedDigit()
+                    }
+                    .foregroundStyle(Theme.muted).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+            }
+            if open {
+                VStack(spacing: 0) {
+                    ForEach(phase.tasks) { t in TaskRow(task: t, selected: selected == t.id, select: { select(t.id) }) }
+                }
+                .background(Theme.bg.opacity(0.55), in: RoundedRectangle(cornerRadius: 10))
+            }
+        }
+    }
+}
+
+/// One task. A click anywhere on the row opens its details. Only the ↗ icon opens ClickUp.
+struct TaskRow: View {
+    @EnvironmentObject var store: Store
+    let task: TaskInfo
+    let selected: Bool
+    let select: () -> Void
+
+    var body: some View {
+        let st = store.state(task)
+        HStack(spacing: 10) {
+            Button(action: select) {
+                HStack(spacing: 10) {
+                    StateDot(state: st)
+                    Text(task.name).font(.system(size: Theme.s(13), weight: st.needsYou ? .semibold : .regular))
+                        .foregroundStyle(st.isDone ? Theme.muted : Theme.ink)
+                        .lineLimit(1)
+                    Spacer(minLength: 8)
+                    Pill(text: st.label, color: st.color)
+                }
+                .padding(.vertical, 8).padding(.leading, 10)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            if isOpen { content }
+            if let u = task.url { ClickUpLink(url: u).padding(.trailing, 8) } else { Spacer().frame(width: 26) }
         }
+        .background(selected ? Theme.accent.opacity(0.14) : Color.clear, in: RoundedRectangle(cornerRadius: 8))
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.line.opacity(0.6)).frame(height: 0.5).padding(.horizontal, 10) }
     }
 }
 
-// MARK: Now
-
-struct NowView: View {
-    @EnvironmentObject var store: Store
-    let needs: [Need]
-    let goToReview: () -> Void
-
+struct StateDot: View {
+    let state: TaskState
     var body: some View {
-        let s = store.snapshot
-        VStack(alignment: .leading, spacing: 22) {
-            FoldSection(key: "needs", title: "Needs you", count: needs.count) {
-                if needs.isEmpty {
-                    Text("All is calm. Nothing needs you right now.")
-                        .foregroundStyle(Theme.accent).padding(16)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Theme.sunk, in: RoundedRectangle(cornerRadius: 14))
-                } else {
-                    ForEach(needs) { n in NeedRow(need: n, goToReview: goToReview) }
-                }
-            }
-            let running = Board.running(s)
-            FoldSection(key: "running", title: "Agents running", count: running.count) {
-                if running.isEmpty {
-                    Text("No agents are running. The executor checks for ready tasks every 10 minutes on workdays, 8 AM to 7 PM. Use Run now in Queue to start one at once.").font(Theme.callout).foregroundStyle(Theme.muted)
-                } else {
-                    ForEach(running) { q in QueueRowView(row: q) }
-                }
-            }
-            if s.work.isEmpty {
-                Card { Text("No tasks synced yet. The status sync fills this list from ClickUp each hour.").foregroundStyle(Theme.muted) }
-            }
-            ForEach(Board.lanes, id: \.key) { lane in
-                let rows = s.work.filter { ($0.lane ?? "active") == lane.key }
-                if !rows.isEmpty {
-                    FoldSection(key: "lane-" + lane.key, title: lane.title, count: rows.count, sub: lane.sub) {
-                        ForEach(rows) { w in WorkRow(task: w) }
-                    }
-                }
-            }
-            if let t = store.lastLoad {
-                Text("Updated at \(t.formatted(date: .omitted, time: .shortened)).").font(Theme.caption).foregroundStyle(Theme.muted)
-            }
-        }
+        let name = state.isDone ? "checkmark.circle.fill" : state.isRunning ? "play.circle" : state.needsYou ? "exclamationmark.circle" : "circle"
+        Image(systemName: name).font(.system(size: Theme.s(13))).foregroundStyle(state.color)
     }
 }
 
-struct NeedRow: View {
+/// The only control that opens ClickUp.
+struct ClickUpLink: View {
     @EnvironmentObject var store: Store
-    let need: Need
-    let goToReview: () -> Void
-    @StateObject private var ui = Flag()
-    @StateObject private var chat = Flag()
-
-    var tone: Color { need.tone == .bad ? Theme.bad : need.tone == .warn ? Theme.warn : Theme.accent }
-
+    let url: String
     var body: some View {
-        Card(stripe: tone) {
-            HStack(alignment: .top) {
-                TaskTitle(name: need.name, url: need.url)
-                Spacer(minLength: 12)
-                HStack(spacing: 8) {
-                    if let id = need.refineTaskId {
-                        BriefButton(taskId: id)
-                        if let run = store.agentRun(.chat, id) { AgentStatusPill(run: run) }
-                        Button(store.agentRun(.chat, id)?.isRunning == true ? "Open chat" : "Refine") {
-                            store.refine(id, title: need.name); chat.on = true
-                            store.setFocus(.init(kind: "refine", id: id, title: need.name, taskId: id))
-                        }
-                        .buttonStyle(PrimaryButton())
-                        .help("Chat with the refiner here. The brief updates as you answer.")
-                        .sheet(isPresented: $chat.on) {
-                            if let run = store.agentRun(.chat, id) { RefineSheet(run: run, close: { chat.on = false }).environmentObject(store) }
-                        }
-                        Button(ui.on ? "Copied" : "Copy") {
-                            store.copy("/refine " + id); ui.on = true
-                            let flag = ui
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { flag.on = false }
-                        }.buttonStyle(QuietButton())
-                    }
-                    if let u = need.openUrl { Button("Create pull request") { store.open(u) }.buttonStyle(PrimaryButton()) }
-                    if need.goToReview { Button("Review →") { goToReview() }.buttonStyle(QuietButton()) }
-                }
-            }
-            Text(need.what).font(Theme.callout).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+        Button { store.open(url) } label: {
+            Image(systemName: "arrow.up.right.square").font(.system(size: Theme.s(13))).foregroundStyle(Theme.muted)
         }
+        .buttonStyle(.plain)
+        .help("Open in ClickUp")
     }
-}
-
-struct TaskTitle: View {
-    @EnvironmentObject var store: Store
-    let name: String
-    let url: String?
-    var body: some View {
-        if let url, url.hasPrefix("https://") {
-            Button {
-                store.open(url)
-                if let id = url.split(separator: "/").last.map(String.init) { store.setFocus(.init(kind: "task", id: id, title: name, taskId: id)) }
-            } label: {
-                Text(name).font(.system(size: Theme.s(14), weight: .semibold)).multilineTextAlignment(.leading)
-            }.buttonStyle(.plain).help(url)
-        } else {
-            Text(name).font(.system(size: Theme.s(14), weight: .semibold))
-        }
-    }
-}
-
-struct WorkRow: View {
-    @EnvironmentObject var store: Store
-    let task: WorkTask
-    var body: some View {
-        let quiet = task.lane == "parked" || task.lane == "watching"
-        Card(stripe: Theme.lane(task.lane), quiet: quiet) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 2) {
-                    TaskTitle(name: task.taskName ?? task.taskId, url: task.taskUrl)
-                    Text(task.taskId).font(.system(size: Theme.s(11), design: .monospaced)).foregroundStyle(Theme.muted)
-                }
-                Spacer()
-                BriefButton(taskId: task.taskId)
-                if let st = task.clickupStatus, !st.isEmpty { Pill(text: st, color: Theme.status(st)) }
-            }
-            if task.lane == "waiting" {
-                // Code complete or in review: offer a deploy. The repo comes from the task's result, when there is one.
-                let repo = store.snapshot.items.first { $0.item.taskId == task.taskId }?.item.repo
-                HStack {
-                    if let st = store.stage(taskId: task.taskId), st == .merged { Pill(text: st.label, color: st.color) }
-                    Spacer()
-                    if let row = store.snapshot.items.first(where: { $0.item.taskId == task.taskId && $0.state == "approved" }) { GoLiveButton(row: row) }
-                    DeployButton(repo: repo, taskId: task.taskId, label: task.taskName ?? task.taskId)
-                }
-            }
-            if let b = task.blockedBy, !b.isEmpty { Text(b).font(Theme.callout).foregroundStyle(Theme.bad) }
-            if let a = task.agent, !a.isEmpty { Text("Agent: " + a).font(Theme.callout).foregroundStyle(Theme.info) }
-            if let n = task.note, !n.isEmpty { Text(n).font(Theme.callout).foregroundStyle(Theme.muted) }
-        }
-    }
-}
-
-// MARK: Queue
-
-struct QueueRowView: View {
-    @EnvironmentObject var store: Store
-    let row: QueueRow
-    @StateObject private var log = Flag()
-    var body: some View {
-        Card {
-            HStack(alignment: .top, spacing: 12) {
-                Text(row.position.map(String.init) ?? "–").font(.system(size: Theme.s(15), weight: .semibold)).monospacedDigit()
-                    .foregroundStyle(row.status == "ready" ? Theme.accent : Theme.muted).frame(width: 24, alignment: .leading)
-                VStack(alignment: .leading, spacing: 2) {
-                    TaskTitle(name: row.taskName, url: row.taskUrl)
-                    let spec = [row.repo, row.size, row.mode, [row.model, row.effort.map { $0 + " effort" }].compactMap { $0 }.joined(separator: " ")]
-                        .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-                    if !spec.isEmpty { Text(spec).font(.system(size: Theme.s(11), design: .monospaced)).foregroundStyle(Theme.muted) }
-                    if let q = row.openQuestions.first, row.status != "ready", row.status != "done" {
-                        Text("Open question: " + q).font(Theme.callout).foregroundStyle(Theme.muted).lineLimit(3)
-                    }
-                }
-                Spacer()
-                BriefButton(taskId: row.taskId)
-                if let run = store.agentRun(.run, row.taskId) {
-                    AgentStatusPill(run: run)
-                    Button("Log") { log.on = true }.buttonStyle(QuietButton(color: Theme.info))
-                        .sheet(isPresented: $log.on) { AgentLogSheet(run: run, close: { log.on = false }) }
-                }
-                if row.status == "ready" && store.agentRun(.run, row.taskId)?.isRunning != true {
-                    Button("Run now") { store.runNow(row.taskId, title: row.taskName); log.on = true }
-                        .buttonStyle(PrimaryButton(color: Theme.ok))
-                        .help("Runs the executor for this task now, in the background. Its result appears in To review.")
-                }
-                Pill(text: label(row.status), color: Theme.status(row.status))
-            }
-        }
-    }
-    func label(_ s: String) -> String {
-        ["ready": "Ready", "taken": "Running", "draft": "Draft", "parked": "Parked", "done": "Done", "missing": "No brief"][s] ?? s
-    }
-}
-
-struct QueueView: View {
-    @EnvironmentObject var store: Store
-    var body: some View {
-        let q = store.snapshot.queue
-        VStack(alignment: .leading, spacing: 22) {
-            Text("The executor takes the ready tasks from the top within 10 minutes, on workdays. Run now starts one at once, here in the app. To add a task or answer its open questions, use Refine.")
-                .font(Theme.callout).foregroundStyle(Theme.muted)
-            if q.isEmpty { Card { Text("The queue is empty.").foregroundStyle(Theme.muted) } }
-            group("next", "Next up", q.filter { $0.status == "ready" })
-            group("run", "Running now", q.filter { $0.status == "taken" })
-            group("wait", "Waiting", q.filter { ["draft", "parked", "missing"].contains($0.status) })
-            group("done", "Done", q.filter { $0.status == "done" })
-        }
-    }
-    @ViewBuilder func group(_ key: String, _ title: String, _ rows: [QueueRow]) -> some View {
-        if !rows.isEmpty {
-            FoldSection(key: "queue-" + key, title: title, count: rows.count) { ForEach(rows) { QueueRowView(row: $0) } }
-        }
-    }
-}
-
-// MARK: To review
-
-struct ReviewView: View {
-    @EnvironmentObject var store: Store
-    @AppStorage("reviewFilter") private var filter = "new"
-    static let filters: [(String, String)] = [("new", "To review"), ("needs-work", "Needs work"), ("approved", "Approved"), ("on-hold", "On hold"), ("rejected", "Rejected"), ("done", "Done"), ("all", "All")]
-
-    var body: some View {
-        let items = store.snapshot.items
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 6) {
-                ForEach(Self.filters, id: \.0) { f in
-                    let n = f.0 == "all" ? items.count : items.filter { $0.state == f.0 }.count
-                    Button { filter = f.0 } label: {
-                        Text("\(f.1) \(n)").font(.system(size: Theme.s(12), weight: .medium))
-                            .padding(.horizontal, 11).padding(.vertical, 4)
-                            .foregroundStyle(filter == f.0 ? Theme.bg : Theme.muted)
-                            .background(filter == f.0 ? Theme.accent : Color.clear, in: Capsule())
-                            .overlay(Capsule().stroke(filter == f.0 ? Theme.accent : Theme.line, lineWidth: 1))
-                    }.buttonStyle(.plain)
-                }
-            }
-            let shown = items.filter { filter == "all" || $0.state == filter }
-            if shown.isEmpty {
-                Card { Text(filter == "new" ? "You reviewed everything. New items appear after the next run." : "No items have this status.").foregroundStyle(Theme.muted) }
-            }
-            ForEach(shown) { ItemCard(row: $0) }
-        }
-    }
-}
-
-struct ItemCard: View {
-    @EnvironmentObject var store: Store
-    let row: ItemRow
-    @StateObject private var ui = ItemUI()
-
-    var body: some View {
-        let i = row.item
-        Card {
-            Button {
-                ui.open.toggle()
-                if ui.open { store.setFocus(.init(kind: "result", id: row.id, title: i.taskName ?? row.id, repo: i.repo, branch: i.branch, taskId: i.taskId)) }
-            } label: {
-                HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(i.taskName ?? i.taskId ?? row.id).font(.system(size: Theme.s(14), weight: .semibold)).multilineTextAlignment(.leading)
-                        Text([i.repo, i.branch, i.runDate].compactMap { $0 }.joined(separator: " · "))
-                            .font(.system(size: Theme.s(11), design: .monospaced)).foregroundStyle(Theme.muted)
-                    }
-                    Spacer()
-                    HStack(spacing: 6) {
-                        if row.state == "new" {
-                            if let k = i.kind { Pill(text: k == "proposal" ? "Proposal only" : "Code change", color: Theme.info) }
-                            if let v = i.verdict { Pill(text: verdictLabel(v), color: v == "ready" ? Theme.ok : v == "needs-changes" ? Theme.warn : Theme.bad) }
-                        } else if let st = store.stage(row) {
-                            Pill(text: st.label, color: st.color)
-                        } else {
-                            Pill(text: decisionLabel(row.state), color: decisionColor(row.state))
-                        }
-                    }
-                }
-                .contentShape(Rectangle())
-            }.buttonStyle(.plain)
-            if !ui.open, let s = i.summary { Text(s).font(Theme.callout).foregroundStyle(Theme.muted).lineLimit(2) }
-            if row.state == "approved", store.stage(row)?.isDone == true {
-                HStack {
-                    Text("Nothing else to do? Mark it done to clear it from Approved.").font(Theme.caption).foregroundStyle(Theme.muted)
-                    Spacer()
-                    Button("Mark done") { store.decide(row, "done", note: row.decision?.note ?? "") }.buttonStyle(QuietButton(color: Theme.ok))
-                }
-            }
-            if row.state == "approved", let repo = i.repo {
-                HStack { Spacer(); GoLiveButton(row: row); DeployButton(repo: repo, taskId: i.taskId, label: i.taskName ?? repo) }
-            }
-            let done = store.stage(row)?.isDone ?? false
-            if let pr = i.prUrl, pr.hasPrefix("https://"), !(done && i.shipStatus == "pr-link") {
-                HStack(spacing: 10) {
-                    Button(done ? "View pull request" : (i.shipStatus == "pr-link" && i.prCreated != true ? "Create pull request" : "Open pull request")) { store.open(pr) }
-                        .buttonStyle(done ? AnyButtonStyle(QuietButton()) : AnyButtonStyle(PrimaryButton()))
-                        .help(pr)
-                    Text(prLabel(pr)).font(.system(size: Theme.s(11), design: .monospaced)).foregroundStyle(Theme.muted).lineLimit(1)
-                }
-            }
-            if ui.open { detail(i) }
-        }
-        .opacity(row.state == "new" ? 1 : 0.85)
-    }
-
-    @ViewBuilder func detail(_ i: Item) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Divider()
-            if let s = i.summary { section("Summary") { Text(s).textSelection(.enabled) } }
-            if let pr = i.prUrl {
-                section("Pull request") {
-                    Button(pr) { store.open(pr) }.buttonStyle(.plain).foregroundStyle(Theme.accent)
-                    if let n = i.shipNote, !n.isEmpty { Text(n).font(Theme.callout).foregroundStyle(Theme.muted) }
-                }
-            } else if let n = i.shipNote, !n.isEmpty { section("Ship note") { Text(n).font(Theme.callout) } }
-            section("Where") {
-                copyLine("Branch", i.branch)
-                copyLine("Worktree", i.worktree)
-                copyLine("Proposal file", i.proposalPath)
-                if let url = i.taskUrl { Button("Open the ClickUp task") { store.open(url) }.buttonStyle(.plain).foregroundStyle(Theme.accent) }
-            }
-            section("Reviewer findings") {
-                let f = i.findings ?? []
-                if f.isEmpty {
-                    Text(i.verdict == "ready" ? "No open findings. The reviewer passed this change." : "No findings recorded.").font(Theme.callout).foregroundStyle(Theme.muted)
-                }
-                ForEach(Array(f.enumerated()), id: \.offset) { _, x in
-                    HStack(alignment: .top, spacing: 8) {
-                        Pill(text: x.severity ?? "note", color: x.severity == "high" ? Theme.bad : x.severity == "medium" ? Theme.warn : Theme.info)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(x.location ?? "").font(.system(size: Theme.s(11), design: .monospaced)).foregroundStyle(Theme.muted)
-                            Text(x.problem ?? "").font(Theme.callout)
-                        }
-                    }
-                    .padding(10).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Theme.sunk, in: RoundedRectangle(cornerRadius: 8))
-                }
-            }
-            if let p = i.proposal, !p.isEmpty {
-                section("Proposal") {
-                    MarkdownView(markdown: p)
-                        .frame(height: 520)
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
-                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.line))
-                    if let path = i.proposalPath {
-                        Button("Open the proposal file") { store.openFile(URL(fileURLWithPath: path)) }.buttonStyle(.plain).font(Theme.caption).foregroundStyle(Theme.accent)
-                    }
-                }
-            }
-            section("Your decision") {
-                Text("Your note. The next executor run reads it for “Needs work”. “Approve” lets the shipper push the branch and open a draft PR within the hour. “On hold” keeps the work, and the agents leave it alone.")
-                    .font(Theme.caption).foregroundStyle(Theme.muted)
-                TextEditor(text: $ui.note)
-                    .font(Theme.callout).scrollContentBackground(.hidden)
-                    .frame(minHeight: 60).padding(6)
-                    .background(Theme.bg, in: RoundedRectangle(cornerRadius: 8))
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.line))
-                    .onAppear { if !ui.loaded { ui.note = row.decision?.note ?? ""; ui.loaded = true } }
-                HStack(spacing: 8) {
-                    Button("Approve") { store.decide(row, "approved", note: ui.note) }.buttonStyle(PrimaryButton(color: Theme.ok))
-                    Button("Needs work") { store.decide(row, "needs-work", note: ui.note) }.buttonStyle(QuietButton(color: Theme.warn))
-                    Button("On hold") { store.decide(row, "on-hold", note: ui.note) }.buttonStyle(QuietButton(color: Theme.info))
-                    if row.state != "new" && row.state != "done" {
-                        Button("Done") { store.decide(row, "done", note: ui.note) }.buttonStyle(QuietButton(color: Theme.muted))
-                            .help("Nothing else to do. The result moves to the Done filter, and no job acts on it.")
-                    }
-                    Button("Reject") { store.decide(row, "rejected", note: ui.note) }.buttonStyle(QuietButton(color: Theme.bad))
-                    if row.state != "new" { Button("Move back to review") { store.decide(row, "new", note: ui.note) }.buttonStyle(QuietButton(color: Theme.muted)) }
-                    if let f = store.flash[row.id] { Text(f).font(Theme.caption).foregroundStyle(Theme.muted) }
-                }
-            }
-        }
-    }
-
-    @ViewBuilder func section<C: View>(_ title: String, @ViewBuilder _ c: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title.uppercased()).font(.system(size: Theme.s(10), weight: .semibold)).kerning(0.9).foregroundStyle(Theme.muted)
-            c()
-        }
-    }
-
-    @ViewBuilder func copyLine(_ label: String, _ value: String?) -> some View {
-        if let value, !value.isEmpty {
-            HStack(spacing: 8) {
-                Text(label).font(Theme.caption).foregroundStyle(Theme.muted).frame(width: 90, alignment: .leading)
-                Text(value).font(.system(size: Theme.s(11), design: .monospaced)).textSelection(.enabled).lineLimit(2)
-                Button("Copy") { store.copy(value) }.buttonStyle(.plain).font(Theme.caption).foregroundStyle(Theme.accent)
-            }
-        }
-    }
-
-    /// A short label for a pull request link, such as "github.com/org/repo/pull/12".
-    func prLabel(_ url: String) -> String {
-        guard let c = URLComponents(string: url), let host = c.host else { return url }
-        let path = c.path.replacingOccurrences(of: "/pull-requests/new", with: " (new)")
-        return host.replacingOccurrences(of: "www.", with: "") + path
-    }
-
-    func verdictLabel(_ v: String) -> String { ["ready": "Reviewer: ready", "needs-changes": "Open findings", "stuck": "Stuck", "failed": "Run failed"][v] ?? v }
-    func decisionLabel(_ d: String) -> String { ["approved": "Approved", "needs-work": "Needs work", "on-hold": "On hold", "rejected": "Rejected", "done": "Done"][d] ?? d }
-    func decisionColor(_ d: String) -> Color { ["approved": Theme.ok, "needs-work": Theme.warn, "on-hold": Theme.info, "rejected": Theme.bad, "done": Theme.muted][d] ?? Theme.muted }
-    func shipLabel(_ s: String) -> String { ["pr-open": "Draft PR open", "pr-link": "PR link ready", "failed": "Ship failed", "not-needed": "No PR needed"][s] ?? s }
-}
-
-/// View state held in objects, because the command line tools lack the SwiftUI @State macro plugin.
-final class Flag: ObservableObject { @Published var on = false }
-final class ItemUI: ObservableObject {
-    @Published var open = false
-    @Published var note = ""
-    @Published var loaded = false
 }
 
 // MARK: Briefs
@@ -585,7 +481,7 @@ struct BriefSheet: View {
                 .clipShape(RoundedRectangle(cornerRadius: 10))
                 .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.line))
             if let qs = Optional(Loader.openQuestions(body)), !qs.isEmpty {
-                Text("\(qs.count) open question\(qs.count == 1 ? "" : "s"). To answer them, close this and click Refine in Claude.")
+                Text("\(qs.count) open question\(qs.count == 1 ? "" : "s"). Answer them on the Decide page, or with Refine.")
                     .font(Theme.caption).foregroundStyle(Theme.warn)
             }
         }

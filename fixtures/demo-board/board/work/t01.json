@@ -1,0 +1,18 @@
+{
+  "taskId": "t01",
+  "taskName": "P0.1 \u2014 Package skeleton",
+  "taskUrl": "https://app.clickup.com/t/t01",
+  "lane": "done",
+  "clickupStatus": "code complete",
+  "note": "",
+  "needsMe": "",
+  "agent": "",
+  "blockedBy": "",
+  "updatedAt": "2026-12-01T10:00:00Z",
+  "assigned": false,
+  "projectId": "p1",
+  "projectName": "INITIATIVE - Example Platform",
+  "phaseId": "ph0",
+  "phaseName": "P0 \u2014 Foundations",
+  "parentId": "ph0"
+}

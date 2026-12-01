@@ -19,12 +19,36 @@ final class Loader {
         }
         return NSHomeDirectory()
     }()
+    /// The default base branch, from the line "- Default base branch: `master`" in config.md. A brief's `base_branch` wins.
+    static let defaultBase: String = configValue("- default base branch:") ?? "main"
+
+    /// The value after a "- name: value" line in ~/.claude/overnight/config.md, without backticks.
+    static func configValue(_ prefix: String) -> String? {
+        guard let text = try? String(contentsOf: defaultRoot.appendingPathComponent("config.md"), encoding: .utf8) else { return nil }
+        for raw in text.components(separatedBy: .newlines) {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            if line.lowercased().hasPrefix(prefix) {
+                let v = line.dropFirst(prefix.count).trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "`"))
+                if !v.isEmpty { return v }
+            }
+        }
+        return nil
+    }
     let root: URL
     private var workCache: [String: WorkTask] = [:]
     private var itemCache: [String: Item] = [:]
     private var decisionCache: [String: Decision] = [:]
 
-    init(root: URL = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".claude/overnight")) {
+    /// The board folder. ACTIVE_WORK_ROOT overrides it, so tests and demos can use a fixture folder
+    /// and never touch the real board (a decision file there is permission to push).
+    static let defaultRoot: URL = {
+        if let r = ProcessInfo.processInfo.environment["ACTIVE_WORK_ROOT"], !r.isEmpty {
+            return URL(fileURLWithPath: (r as NSString).expandingTildeInPath)
+        }
+        return URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".claude/overnight")
+    }()
+
+    init(root: URL = Loader.defaultRoot) {
         self.root = root
     }
 
@@ -37,12 +61,16 @@ final class Loader {
         let work: [String: WorkTask] = readDir("work", cache: &workCache, problems: &s.problems) { try dec.decode(WorkTask.self, from: $0) }
         s.work = work.values.sorted { ($0.taskName ?? $0.taskId).localizedCaseInsensitiveCompare($1.taskName ?? $1.taskId) == .orderedAscending }
 
-        let items: [String: Item] = readDir("items", cache: &itemCache, problems: &s.problems) { try dec.decode(Item.self, from: $0) }
+        var items: [String: Item] = readDir("items", cache: &itemCache, problems: &s.problems) { try dec.decode(Item.self, from: $0) }
+        // Some results hold the repo as a full path, others as a name. The app uses the name everywhere.
+        for (k, v) in items { if let r = v.repo, r.contains("/") { items[k]?.repo = (r as NSString).lastPathComponent } }
         let decisions: [String: Decision] = readDir("decisions", cache: &decisionCache, problems: &s.problems) { try dec.decode(Decision.self, from: $0) }
         s.items = items.map { ItemRow(id: $0.key, item: $0.value, decision: decisions[$0.key]) }
             .sorted { ($0.item.createdAt ?? "") > ($1.item.createdAt ?? "") }
 
         s.queue = readQueue()
+        s.notes = readNotes()
+        s.settings = readSettings()
         return s
     }
 
@@ -89,17 +117,35 @@ final class Loader {
                                status: parked ? "parked" : "missing", size: nil, mode: nil, model: nil, effort: nil, repo: nil,
                                openQuestions: [], parkedInQueue: parked)
             if let brief = try? String(contentsOf: root.appendingPathComponent("ready/\(id).md"), encoding: .utf8) {
-                let (front, body) = Loader.frontMatter(brief)
-                if !parked { row.status = front["status"] ?? "draft" }
-                row.size = front["size"]; row.mode = front["mode"]; row.model = front["model"]; row.effort = front["effort"]
-                row.taskUrl = front["task_url"]
-                if let repo = front["repo"] { row.repo = (repo as NSString).lastPathComponent }
-                if let n = front["task_name"], !n.isEmpty { row.taskName = n }
-                row.openQuestions = Loader.openQuestions(body)
+                Loader.fill(&row, brief: brief, keepStatus: parked)
             }
             rows.append(row)
         }
+        // Briefs that are not in queue.md (finished tasks drop out of the run order). The project view still needs them.
+        let listed = Set(rows.map { $0.taskId })
+        let ready = root.appendingPathComponent("ready")
+        let files = (try? FileManager.default.contentsOfDirectory(at: ready, includingPropertiesForKeys: nil)) ?? []
+        for f in files.sorted(by: { $0.path < $1.path }) where f.pathExtension == "md" {
+            let id = f.deletingPathExtension().lastPathComponent
+            guard !listed.contains(id), let brief = try? String(contentsOf: f, encoding: .utf8) else { continue }
+            var row = QueueRow(position: nil, taskId: id, taskName: id, taskUrl: nil, status: "draft", size: nil, mode: nil, model: nil,
+                               effort: nil, repo: nil, openQuestions: [], parkedInQueue: false)
+            Loader.fill(&row, brief: brief, keepStatus: false)
+            row.inQueue = false
+            rows.append(row)
+        }
         return rows
+    }
+
+    static func fill(_ row: inout QueueRow, brief: String, keepStatus: Bool) {
+        let (front, body) = Loader.frontMatter(brief)
+        if !keepStatus { row.status = front["status"] ?? "draft" }
+        row.size = front["size"]; row.mode = front["mode"]; row.model = front["model"]; row.effort = front["effort"]
+        row.taskUrl = front["task_url"]
+        if let repo = front["repo"] { row.repo = (repo as NSString).lastPathComponent; row.repoPath = (repo as NSString).expandingTildeInPath }
+        row.ship = front["ship"]; row.baseBranch = front["base_branch"]
+        if let n = front["task_name"], !n.isEmpty { row.taskName = n }
+        row.openQuestions = Loader.openQuestions(body)
     }
 
     static func frontMatter(_ text: String) -> ([String: String], String) {
@@ -147,14 +193,20 @@ final class Loader {
         briefURL(taskId).flatMap { try? String(contentsOf: $0, encoding: .utf8) }
     }
 
-    // MARK: Writes (decisions only)
+    // MARK: Writes (decisions; notes and settings are in Notes.swift)
 
-    func writeDecision(itemId: String, decision: String, note: String) throws {
+    func readDecisionFile(_ itemId: String) -> Decision? {
+        let url = boardDir.appendingPathComponent("decisions/\(itemId).json")
+        return (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(Decision.self, from: $0) }
+    }
+
+    func writeDecision(itemId: String, decision: String, note: String, ship: String? = nil, base: String? = nil) throws {
         let dir = boardDir.appendingPathComponent("decisions")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let iso = ISO8601DateFormatter()
         iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let d = Decision(decision: decision, note: note, decidedAt: iso.string(from: Date()))
+        let d = Decision(decision: decision, note: note, decidedAt: iso.string(from: Date()),
+                         ship: decision == "approved" ? (ship ?? "pr") : nil, base: decision == "approved" ? base : nil)
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
         try enc.encode(d).write(to: dir.appendingPathComponent("\(itemId).json"), options: .atomic)

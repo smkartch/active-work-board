@@ -1,0 +1,13 @@
+{
+  "taskId": "l3",
+  "taskName": "Nightly update job",
+  "taskUrl": "https://app.clickup.com/t/l3",
+  "lane": "blocked",
+  "clickupStatus": "blocked",
+  "note": "",
+  "needsMe": "",
+  "agent": "",
+  "blockedBy": "Waiting on: Data feed access (in progress)",
+  "updatedAt": "2026-12-01T10:00:00Z",
+  "assigned": true
+}

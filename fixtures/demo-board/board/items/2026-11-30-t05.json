@@ -1,0 +1,23 @@
+{
+  "taskId": "t05",
+  "taskName": "P0.5 \u2014 Stub procedures",
+  "taskUrl": "https://app.clickup.com/t/t05",
+  "repo": "example-app",
+  "branch": "demo/t05",
+  "worktree": "/nonexistent/t05",
+  "kind": "change",
+  "verdict": "ready",
+  "rounds": 2,
+  "model": "sonnet",
+  "effort": "medium",
+  "summary": "Example summary of what changed and why.",
+  "findings": [
+    {
+      "location": "src/app.py:10",
+      "problem": "A name is unclear.",
+      "severity": "low"
+    }
+  ],
+  "runDate": "2026-11-30",
+  "createdAt": "2026-11-30T12:00:00Z"
+}

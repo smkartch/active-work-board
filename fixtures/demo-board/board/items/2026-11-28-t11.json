@@ -1,0 +1,20 @@
+{
+  "taskId": "t11",
+  "taskName": "P1.1 \u2014 Address import",
+  "taskUrl": "https://app.clickup.com/t/t11",
+  "repo": "example-app",
+  "branch": "demo/t11",
+  "worktree": "/nonexistent/t11",
+  "kind": "change",
+  "verdict": "ready",
+  "rounds": 1,
+  "model": "sonnet",
+  "effort": "medium",
+  "summary": "Example summary of what changed and why.",
+  "findings": [],
+  "runDate": "2026-11-28",
+  "createdAt": "2026-11-28T12:00:00Z",
+  "shipStatus": "pr-link",
+  "prUrl": "https://bitbucket.org/example/repo/pull-requests/new?source=demo/t11",
+  "shipNote": "Click the link to create the pull request as a draft."
+}

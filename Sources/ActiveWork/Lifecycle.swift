@@ -52,7 +52,7 @@ extension Store {
         case "failed": return .shipFailed
         case "pr-open": return .prOpen
         case "pr-link": return .prLinkReady
-        case "not-needed": return .merged
+        case "not-needed", "merged": return .merged
         default: return row.item.kind == "proposal" ? nil : .waitingToShip
         }
     }

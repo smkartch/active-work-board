@@ -16,24 +16,34 @@ Checks that open no window and change nothing:
 
 ```sh
 APP="$HOME/Applications/Active Work.app/Contents/MacOS/ActiveWork"
-"$APP" --check                     # what the board would show
+"$APP" --check                     # the projects, each task's status, and the Decide order
 "$APP" --check-claude              # can the app find claude and your shell environment?
 "$APP" --check-deploy my-service   # the deploy tools, the targets, and a dry run of the commands
 ```
 
-## Views
+## Pages
 
-- **Now:** what needs you, the agents that run, and your tasks by lane. Click a heading to fold its section.
-- **To review:** results from the executor. Approve, Needs work, On hold, Reject or Done, with a note. Each card shows one stage (such as Merged, Deployed or Live requested) and its pull request button. "Mark done" clears finished work. Proposals and briefs show as styled pages, not raw Markdown.
-- **Queue:** the private priority list for the executor.
+- **Projects** (⌘1): your work grouped by project, from the ClickUp tree (project → phase → task). Each project shows a progress bar, and each phase shows its tasks with one status each. Tasks with no project are in "Other work". At the top, a "Needs you" strip lists what waits on you.
+- **Decide** (⌘2): one decision at a time, in the middle of the window. Return takes the main action, the other keys are on the buttons, → skips, and Esc goes back. The cards come in a fixed order: work that exists only on this Mac, failed ships, failed runs, results to review, pull requests to create, brief questions, then other messages.
+
+**One click rule:** a click on a task always opens its detail panel. Only the ↗ icon opens ClickUp.
+
+The **detail panel** joins everything about one task: the stage row (Brief → Run → Review → Ship → Live), the next step, the actions, the agent's result, and the note thread.
+
+**Undo:** each decision waits 10 seconds before the app writes it, with an Undo bar (⌘Z). Nothing leaves the app until then. If the app quits first, it writes the waiting decisions.
+
+**Pull requests or merge:** each project has a ship setting (the menu on the project card). "Pull requests" means Approve pushes the branch and opens a draft pull request. "No PR · merge" means Approve merges the branch into the base branch and pushes it. A brief's `ship: pr` or `ship: merge` line overrides the project for one task. The Approve button names what will happen, and the decision file records the choice at the click.
+
+**Notes:** each task has a note thread. Your notes, the agents' replies, and "Read by …" marks show there, and the box clears after you send. Tick "standing decision" for a rule that agents must keep to. A standing decision on a project applies to all its tasks.
 
 ## Do the work from the app
 
 | Button | What happens |
 |---|---|
 | **Brief** | Shows the task's brief, with Open in editor and Show in Finder. |
+| **Work on it** | Opens a new Claude Code session for the task, in its worktree when there is one. The session reads the brief and the notes, asks before it pushes, and reports back in the note thread. |
 | **Refine** | Opens a chat with the refiner, next to the brief. The app runs `claude -p` with stream-json in the background. You answer in the app, and the brief updates as the refiner writes it. |
-| **Run now** | Runs the executor for one ready task in the background, with a live log. The result appears in To review. |
+| **Run now** | Runs the executor for one ready task in the background, with a live log. The result comes to Decide. |
 | **Deploy** | Tags the base branch and deploys to a test target, with live progress on the card. See below. |
 | **Go live** | After a deploy of a release tag (not a dev tag) to a test target: asks the operations team for the live deployment, through your request tool. See below. |
 | **Claude** (⌘J) | A chat in a panel at the side of the window, with the `active-work` agent from [claude-skills](https://github.com/smkartch/claude-skills). The agent knows the app and the flow's files. The app tells it what you look at: each message carries a line with the tab, the last item you opened, and its stage, and the app writes the same to `~/.claude/overnight/board/app-state.json`. So "this task" and "why did that fail?" work. |
@@ -89,16 +99,36 @@ Personal details stay out of the repo:
 
 The app reads local files every 5 seconds.
 
-- `~/.claude/overnight/board/work/` — one file for each ClickUp task. The status sync and pickup jobs write them.
+- `~/.claude/overnight/board/work/` — one file for each ClickUp task. The status sync writes them, with the project tree (`projectId`, `phaseId`, `parentId`) and the done tasks of each project.
 - `~/.claude/overnight/board/items/` — one file for each executor result. The executor and the shipper write them.
-- `~/.claude/overnight/board/decisions/` — your decisions. **Only this app writes them.** "Approve" is the shipper's permission to push the branch and open a draft pull request.
+- `~/.claude/overnight/board/decisions/` — your decisions. **Only this app writes them.** "Approve" is the shipper's permission to ship the branch, in the way that the file's `ship` field says.
+- `~/.claude/overnight/board/notes/<task id>/` — the note threads, one file for each note. The app writes your notes; each agent writes its own replies.
+- `~/.claude/overnight/board/app-settings.json` — the ship setting of each project, and the Decide cards on hold. Only this app writes it.
 - `~/.claude/overnight/queue.md` and `ready/*.md` — the queue and the briefs.
 
 The full format is in "Board data" in `~/.claude/overnight/README.md`.
 
+## Test without the real board
+
+A decision file on the real board is permission to push, so test with the fixture in `fixtures/demo-board/`. Copy it first, because the app writes to it:
+
+```sh
+cp -R fixtures/demo-board /tmp/demo-board
+ACTIVE_WORK_ROOT=/tmp/demo-board .build/debug/ActiveWork --check       # projects, statuses and the Decide order
+ACTIVE_WORK_ROOT=/tmp/demo-board .build/debug/ActiveWork --self-test   # decide, Undo, notes, answers and holds
+ACTIVE_WORK_ROOT=/tmp/demo-board ACTIVE_WORK_SNAPSHOT=/tmp/shot.png .build/debug/ActiveWork   # the app, with a window image every 2 seconds
+```
+
+`--self-test` refuses to run without `ACTIVE_WORK_ROOT`, and it never starts Claude.
+
 ## Layout
 
-- `Package.swift`, `Sources/ActiveWork/` — the SwiftUI app. `Deploy.swift` is the deploy pipeline, `Agents.swift` runs Claude in the background, and `Runner.swift` runs shell commands.
+- `Package.swift`, `Sources/ActiveWork/` — the SwiftUI app:
+  - `Project.swift` joins each task from its sources, derives its status, groups the projects, and builds the Decide cards.
+  - `Views.swift` (Projects page), `Detail.swift` (detail panel and notes), `Decide.swift` (Decide page).
+  - `Actions.swift` holds the decisions, Undo, notes, holds and sessions. `Notes.swift` reads and writes notes and the app settings.
+  - `Deploy.swift` is the deploy pipeline, `Agents.swift` runs Claude in the background, and `Runner.swift` runs shell commands.
+- `fixtures/demo-board/` — a made-up board for tests.
 - `Resources/` — the app bundle settings and the icon. `scripts/make-icon.swift` draws the icon.
 - `scripts/build-app.sh` — builds, signs (ad hoc), and installs the app.
 - `deploy.example.json`, `local.env.example` — templates for the private settings.

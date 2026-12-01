@@ -1,0 +1,13 @@
+{
+  "taskId": "l2",
+  "taskName": "Set up the live service",
+  "taskUrl": "https://app.clickup.com/t/l2",
+  "lane": "watching",
+  "clickupStatus": "to do",
+  "note": "",
+  "needsMe": "",
+  "agent": "",
+  "blockedBy": "",
+  "updatedAt": "2026-12-01T10:00:00Z",
+  "assigned": true
+}

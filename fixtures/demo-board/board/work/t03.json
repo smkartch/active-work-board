@@ -1,0 +1,18 @@
+{
+  "taskId": "t03",
+  "taskName": "P0.3 \u2014 Test harness",
+  "taskUrl": "https://app.clickup.com/t/t03",
+  "lane": "active",
+  "clickupStatus": "to do",
+  "note": "",
+  "needsMe": "",
+  "agent": "",
+  "blockedBy": "",
+  "updatedAt": "2026-12-01T10:00:00Z",
+  "assigned": false,
+  "projectId": "p1",
+  "projectName": "INITIATIVE - Example Platform",
+  "phaseId": "ph0",
+  "phaseName": "P0 \u2014 Foundations",
+  "parentId": "ph0"
+}

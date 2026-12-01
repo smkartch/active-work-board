@@ -1,0 +1,13 @@
+{
+  "taskId": "l4",
+  "taskName": "[sdk] Crash on old Android versions",
+  "taskUrl": "https://app.clickup.com/t/l4",
+  "lane": "active",
+  "clickupStatus": "in progress",
+  "note": "",
+  "needsMe": "Unblocked: Data feed access is done. You can work on this again.",
+  "agent": "",
+  "blockedBy": "",
+  "updatedAt": "2026-12-01T10:00:00Z",
+  "assigned": true
+}

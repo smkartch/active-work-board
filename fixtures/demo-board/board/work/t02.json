@@ -1,0 +1,18 @@
+{
+  "taskId": "t02",
+  "taskName": "P0.2 \u2014 Dev and test accounts",
+  "taskUrl": "https://app.clickup.com/t/t02",
+  "lane": "parked",
+  "clickupStatus": "needs refinement",
+  "note": "",
+  "needsMe": "",
+  "agent": "",
+  "blockedBy": "",
+  "updatedAt": "2026-12-01T10:00:00Z",
+  "assigned": false,
+  "projectId": "p1",
+  "projectName": "INITIATIVE - Example Platform",
+  "phaseId": "ph0",
+  "phaseName": "P0 \u2014 Foundations",
+  "parentId": "ph0"
+}
