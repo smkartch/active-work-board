@@ -2,6 +2,19 @@ import SwiftUI
 
 /// The board's calm palette: muted cream ground, dusty sage cards, walnut accents.
 enum Theme {
+    /// The text size, as a factor. View ▸ Bigger Text (⌘+) and Smaller Text (⌘−) change it. Default 1.25.
+    static let scaleKey = "textScale"
+    static var scale: CGFloat {
+        let v = UserDefaults.standard.double(forKey: scaleKey)
+        return v > 0 ? CGFloat(v) : 1.25
+    }
+    /// A font size from the design, scaled to the user's text size.
+    static func s(_ size: CGFloat) -> CGFloat { (size * scale).rounded() }
+    /// The base text size. The rendered proposals use about this size.
+    static var bodySize: CGFloat { s(12) }
+    static var callout: Font { .system(size: Theme.s(12)) }
+    static var caption: Font { .system(size: Theme.s(10.5)) }
+
     static let bg = Color(hex: 0xE4DDCF)
     static let surface = Color(hex: 0xD3DAC4)
     static let sunk = Color(hex: 0xC7CFB6)
@@ -66,7 +79,7 @@ struct Pill: View {
     let color: Color
     var body: some View {
         Text(text)
-            .font(.system(size: 11, weight: .medium))
+            .font(.system(size: Theme.s(11), weight: .medium))
             .foregroundStyle(color)
             .padding(.horizontal, 9).padding(.vertical, 3)
             .background(color.opacity(0.14), in: Capsule())
@@ -77,7 +90,7 @@ struct PrimaryButton: ButtonStyle {
     var color: Color = Theme.accent
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 12, weight: .semibold))
+            .font(.system(size: Theme.s(12), weight: .semibold))
             .foregroundStyle(Theme.bg)
             .padding(.horizontal, 14).padding(.vertical, 6)
             .background(color.opacity(configuration.isPressed ? 0.8 : 1), in: Capsule())
@@ -88,7 +101,7 @@ struct QuietButton: ButtonStyle {
     var color: Color = Theme.accent
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 12, weight: .semibold))
+            .font(.system(size: Theme.s(12), weight: .semibold))
             .foregroundStyle(color)
             .padding(.horizontal, 12).padding(.vertical, 5)
             .overlay(Capsule().stroke(color.opacity(0.7), lineWidth: 1))

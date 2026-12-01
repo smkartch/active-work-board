@@ -12,6 +12,7 @@ final class Store: ObservableObject {
     func start() {
         guard timer == nil else { return }
         jobs = DeployJob.loadSaved()
+        goLiveJobs = DeployJob.loadSaved(kind: "golive")
         reload()
         timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.reload() }
@@ -38,6 +39,8 @@ final class Store: ObservableObject {
     @Published var deployConfig: DeployConfig?
     /// The latest deploy job for each repo.
     @Published var jobs: [String: DeployJob] = [:]
+    /// The latest go-live request for each repo.
+    @Published var goLiveJobs: [String: DeployJob] = [:]
     /// The job that the deploy sheet shows, after it ends.
     @Published var shownJob: String?
 
@@ -86,6 +89,14 @@ final class Store: ObservableObject {
             if run.kind == .run { Notify.post(run.exitCode == 0 ? "Agent finished" : "Agent stopped", run.title) }
         }
         return r
+    }
+
+    /// The side panel's chat. "New chat" ends the old one first.
+    func newPanelChat() {
+        agentRun(.chat, "panel")?.stop()
+        let r = AgentRun(taskId: "panel", kind: .chat, title: "Claude")
+        agentRuns[r.id] = r
+        r.start(prompt: "", cwd: Loader.repoFolder) { [weak self] _ in self?.objectWillChange.send() }
     }
 
     /// Run now: the executor runs one ready task in the background.

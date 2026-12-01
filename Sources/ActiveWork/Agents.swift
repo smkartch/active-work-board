@@ -47,8 +47,9 @@ final class AgentRun: ObservableObject, Identifiable {
     var lastActivity: String { lines.last(where: { $0.kind != .you })?.text ?? "Starting…" }
 
     @MainActor func start(prompt: String, cwd: String, onEnd: @escaping (AgentRun) -> Void) {
-        isRunning = true; busy = true
-        lines.append(AgentLine(kind: .you, text: prompt))
+        // A chat can start with no prompt (the side panel). Then Claude waits for the first message.
+        isRunning = true; busy = !prompt.isEmpty
+        if !prompt.isEmpty { lines.append(AgentLine(kind: .you, text: prompt)) }
         Task { @MainActor in
             guard let env = await ClaudeEnv.resolve() else {
                 lines.append(AgentLine(kind: .error, text: "Could not find the claude command in your shell."))
@@ -67,7 +68,7 @@ final class AgentRun: ObservableObject, Identifiable {
             proc = p
             do {
                 try p.start(keepStdinOpen: kind == .chat)
-                if kind == .chat { sendRaw(prompt) }
+                if kind == .chat && !prompt.isEmpty { sendRaw(prompt) }
             } catch {
                 lines.append(AgentLine(kind: .error, text: "Could not start Claude: \(error.localizedDescription)"))
                 isRunning = false; busy = false; onEnd(self)
@@ -150,7 +151,7 @@ struct AgentTranscript: View {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(run.lines) { l in line(l).id(l.id) }
                     if run.busy {
-                        HStack(spacing: 6) { ProgressView().controlSize(.small); Text("Claude is working…").font(.caption).foregroundStyle(Theme.muted) }.id("busy")
+                        HStack(spacing: 6) { ProgressView().controlSize(.small); Text("Claude is working…").font(Theme.caption).foregroundStyle(Theme.muted) }.id("busy")
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -164,17 +165,17 @@ struct AgentTranscript: View {
     @ViewBuilder func line(_ l: AgentLine) -> some View {
         switch l.kind {
         case .you:
-            Text(l.text).font(.callout).padding(8).frame(maxWidth: .infinity, alignment: .leading)
+            Text(l.text).font(Theme.callout).padding(8).frame(maxWidth: .infinity, alignment: .leading)
                 .background(Theme.surface, in: RoundedRectangle(cornerRadius: 8)).textSelection(.enabled)
         case .claude:
             Text((try? AttributedString(markdown: l.text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(l.text))
-                .font(.callout).textSelection(.enabled)
+                .font(Theme.callout).textSelection(.enabled)
         case .tool:
-            Text("› " + l.text).font(.system(size: 11, design: .monospaced)).foregroundStyle(Theme.muted).lineLimit(2)
+            Text("› " + l.text).font(.system(size: Theme.s(11), design: .monospaced)).foregroundStyle(Theme.muted).lineLimit(2)
         case .status:
-            Text(l.text).font(.system(size: 11, design: .monospaced)).foregroundStyle(Theme.muted).lineLimit(3)
+            Text(l.text).font(.system(size: Theme.s(11), design: .monospaced)).foregroundStyle(Theme.muted).lineLimit(3)
         case .error:
-            Text(l.text).font(.callout).foregroundStyle(Theme.bad)
+            Text(l.text).font(Theme.callout).foregroundStyle(Theme.bad)
         }
     }
 }
@@ -186,17 +187,17 @@ struct AgentLogSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text(run.title).font(.system(size: 16, weight: .semibold)).lineLimit(1)
+                Text(run.title).font(.system(size: Theme.s(16), weight: .semibold)).lineLimit(1)
                 AgentStatusPill(run: run)
                 Spacer()
                 if run.isRunning { Button("Stop") { run.stop() }.buttonStyle(QuietButton(color: Theme.bad)) }
                 Button("Close") { close() }.buttonStyle(PrimaryButton())
             }
             AgentTranscript(run: run)
-            Text("The run keeps going when you close this window. Its result appears in To review.").font(.caption).foregroundStyle(Theme.muted)
+            Text("The run keeps going when you close this window. Its result appears in To review.").font(Theme.caption).foregroundStyle(Theme.muted)
             if run.isRunning {
                 Text("Stop can leave the task marked “taken” and ~/.claude/overnight/executor.lock in place. To recover, delete the lock and set the brief's status back to ready.")
-                    .font(.caption).foregroundStyle(Theme.warn)
+                    .font(Theme.caption).foregroundStyle(Theme.warn)
             }
         }
         .padding(20).frame(minWidth: 640, idealWidth: 720, minHeight: 480, idealHeight: 620)
@@ -216,7 +217,7 @@ struct RefineSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Refine · " + run.title).font(.system(size: 16, weight: .semibold)).lineLimit(1)
+                Text("Refine · " + run.title).font(.system(size: Theme.s(16), weight: .semibold)).lineLimit(1)
                 AgentStatusPill(run: run)
                 Spacer()
                 if run.isRunning { Button("End chat") { run.stop() }.buttonStyle(QuietButton(color: Theme.bad)) }
@@ -226,18 +227,16 @@ struct RefineSheet: View {
                 VStack(spacing: 8) {
                     AgentTranscript(run: run)
                     HStack(alignment: .bottom, spacing: 8) {
-                        TextEditor(text: $input.text)
-                            .font(.callout).scrollContentBackground(.hidden)
-                            .frame(minHeight: 44, maxHeight: 110).padding(6)
+                        ChatTextBox(text: $input.text, canSend: run.isRunning && !run.busy, onSend: { run.send(input.text); input.text = "" })
+                            .frame(minHeight: 44, maxHeight: 130).padding(6)
                             .background(Theme.surface, in: RoundedRectangle(cornerRadius: 8))
                             .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.line))
                         Button("Send") { run.send(input.text); input.text = "" }
                             .buttonStyle(PrimaryButton())
-                            .keyboardShortcut(.return, modifiers: .command)
                             .disabled(!run.isRunning || run.busy || input.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
-                    Text(run.isRunning ? (run.busy ? "Claude is working. You can type your next answer now." : "Press ⌘Return to send.") : "The chat has ended.")
-                        .font(.caption).foregroundStyle(Theme.muted).frame(maxWidth: .infinity, alignment: .leading)
+                    Text(run.isRunning ? (run.busy ? "Claude is working. You can type your next answer now." : "Return sends. ⌘Return adds a new line.") : "The chat has ended.")
+                        .font(Theme.caption).foregroundStyle(Theme.muted).frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .frame(minWidth: 380)
                 .padding(.trailing, 6)
@@ -258,20 +257,140 @@ struct BriefPane: View {
         let _ = store.lastLoad
         let text = store.loader.briefText(taskId)
         VStack(alignment: .leading, spacing: 6) {
-            Text("BRIEF").font(.system(size: 10, weight: .semibold)).kerning(0.9).foregroundStyle(Theme.muted)
+            Text("BRIEF").font(.system(size: Theme.s(10), weight: .semibold)).kerning(0.9).foregroundStyle(Theme.muted)
             if let text {
                 let (front, body) = Loader.frontMatter(text)
                 Text([front["status"], front["size"], front["mode"]].compactMap { $0 }.joined(separator: " · "))
-                    .font(.system(size: 11, design: .monospaced)).foregroundStyle(Theme.muted)
-                ScrollView {
-                    Text((try? AttributedString(markdown: body, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(body))
-                        .font(.system(size: 12)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .padding(10).background(Theme.surface, in: RoundedRectangle(cornerRadius: 10))
+                    .font(.system(size: Theme.s(11), design: .monospaced)).foregroundStyle(Theme.muted)
+                MarkdownView(markdown: body)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.line))
             } else {
-                Text("No brief yet. The refiner writes it as you talk.").font(.callout).foregroundStyle(Theme.muted)
+                Text("No brief yet. The refiner writes it as you talk.").font(Theme.callout).foregroundStyle(Theme.muted)
                 Spacer()
             }
+        }
+    }
+}
+
+// MARK: The side panel
+
+/// A free chat with Claude, docked at the side of the main window. It runs in the refine folder.
+struct ClaudePanel: View {
+    @EnvironmentObject var store: Store
+    @StateObject private var input = ChatInput()
+
+    var run: AgentRun? { store.agentRun(.chat, "panel") }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Claude").font(.system(size: Theme.s(15), weight: .semibold))
+                if let run { AgentStatusPill(run: run) }
+                Spacer()
+                Button("New chat") { store.newPanelChat() }.buttonStyle(QuietButton(color: Theme.muted))
+                    .help("Ends this chat and starts a fresh one.")
+            }
+            if let run {
+                AgentTranscript(run: run)
+                HStack(alignment: .bottom, spacing: 8) {
+                    ChatTextBox(text: $input.text, canSend: run.isRunning && !run.busy, onSend: { send(run) })
+                        .frame(minHeight: 44, maxHeight: 130).padding(6)
+                        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 8))
+                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.line))
+                    Button("Send") { send(run) }
+                        .buttonStyle(PrimaryButton())
+                        .disabled(!run.isRunning || run.busy || input.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+                Text(run.isRunning ? (run.busy ? "Claude is working…" : "Return sends. ⌘Return adds a new line. Claude works in \(Loader.repoFolder.replacingOccurrences(of: NSHomeDirectory(), with: "~")).") : "This chat has ended. Start a new one.")
+                    .font(Theme.caption).foregroundStyle(Theme.muted)
+            } else {
+                Spacer()
+                Text("Ask Claude anything. It can read your repos and the board, and use your connectors.").font(Theme.callout).foregroundStyle(Theme.muted)
+                Button("Start a chat") { store.newPanelChat() }.buttonStyle(PrimaryButton())
+                Spacer()
+            }
+        }
+        .padding(14)
+        .frame(minWidth: 340, idealWidth: 400, maxWidth: 560, maxHeight: .infinity, alignment: .top)
+        .background(Theme.bg)
+        .onAppear { if run == nil { store.newPanelChat() } }
+    }
+
+    func send(_ run: AgentRun) {
+        run.send(input.text)
+        input.text = ""
+    }
+}
+
+// MARK: The chat text box
+
+/// A text box for chats: Return sends, and Command-Return or Shift-Return starts a new line.
+/// SwiftUI's TextEditor always puts Return into the text, so this wraps an NSTextView.
+struct ChatTextBox: NSViewRepresentable {
+    @Binding var text: String
+    var canSend: Bool
+    let onSend: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let scroll = NSScrollView()
+        scroll.hasVerticalScroller = true
+        scroll.drawsBackground = false
+        scroll.borderType = .noBorder
+        let tv = SendingTextView()
+        tv.delegate = context.coordinator
+        tv.coordinator = context.coordinator
+        tv.isRichText = false
+        tv.allowsUndo = true
+        tv.drawsBackground = false
+        tv.font = .systemFont(ofSize: Theme.bodySize)
+        tv.textColor = NSColor(Theme.ink)
+        tv.insertionPointColor = NSColor(Theme.accent)
+        tv.isAutomaticQuoteSubstitutionEnabled = false
+        tv.isAutomaticDashSubstitutionEnabled = false
+        tv.textContainerInset = NSSize(width: 2, height: 4)
+        tv.isVerticallyResizable = true
+        tv.autoresizingMask = [.width]
+        tv.textContainer?.widthTracksTextView = true
+        tv.string = text
+        scroll.documentView = tv
+        DispatchQueue.main.async { tv.window?.makeFirstResponder(tv) }
+        return scroll
+    }
+
+    func updateNSView(_ scroll: NSScrollView, context: Context) {
+        context.coordinator.parent = self
+        guard let tv = scroll.documentView as? NSTextView else { return }
+        if tv.string != text { tv.string = text }
+    }
+
+    final class Coordinator: NSObject, NSTextViewDelegate {
+        var parent: ChatTextBox
+        init(_ p: ChatTextBox) { parent = p }
+        func textDidChange(_ n: Notification) {
+            if let tv = n.object as? NSTextView { parent.text = tv.string }
+        }
+        func submit() {
+            guard parent.canSend, !parent.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+            parent.onSend()
+        }
+    }
+
+    final class SendingTextView: NSTextView {
+        weak var coordinator: Coordinator?
+        override func keyDown(with event: NSEvent) {
+            let isReturn = event.keyCode == 36 || event.keyCode == 76   // Return, or Enter on the keypad
+            if isReturn && !hasMarkedText() {
+                if event.modifierFlags.contains(.command) || event.modifierFlags.contains(.shift) || event.modifierFlags.contains(.option) {
+                    insertText("\n", replacementRange: selectedRange())
+                } else {
+                    coordinator?.submit()
+                }
+                return
+            }
+            super.keyDown(with: event)
         }
     }
 }

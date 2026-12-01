@@ -41,6 +41,8 @@ struct DeployConfig: Codable {
     var afterTag: [Step]
     /// Commands that `--check-deploy` looks for through shellInit. Default: git.
     var checkTools: [String]?
+    /// The Go live request. Without it, the app shows no Go live button. See GoLive.swift.
+    var goLive: GoLiveConfig?
 
     static var url: URL { URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".claude/overnight/deploy.json") }
 
@@ -168,6 +170,8 @@ final class DeployJob: ObservableObject, Identifiable {
     struct Saved: Codable {
         var id, repo, tag, target, startedAt: String
         var taskId: String?
+        /// "deploy" or "golive". Older files have none, so they are deploys.
+        var kind: String?
         var state: State
         var steps: [JobStep]
         var log: [String]
@@ -180,6 +184,8 @@ final class DeployJob: ObservableObject, Identifiable {
     let startedAt: Date
     /// The ClickUp task this deploy belongs to, when it started from a task or a result.
     let taskId: String?
+    /// "deploy" (tag and release to a test target) or "golive" (a request to ops for a live deployment).
+    let kind: String
     @Published var steps: [JobStep]
     @Published var log: [String] = []
     @Published var state: State = .running
@@ -188,7 +194,7 @@ final class DeployJob: ObservableObject, Identifiable {
 
     /// A finished deploy, loaded from board/deploys/ after the app starts again.
     init(saved s: Saved) {
-        id = s.id; repo = s.repo; tag = s.tag; target = s.target; taskId = s.taskId
+        id = s.id; repo = s.repo; tag = s.tag; target = s.target; taskId = s.taskId; kind = s.kind ?? "deploy"
         startedAt = ISO8601DateFormatter().date(from: s.startedAt) ?? Date()
         steps = s.steps; log = s.log
         // A deploy that was running when the app quit did not finish.
@@ -196,20 +202,20 @@ final class DeployJob: ObservableObject, Identifiable {
         if s.state == .running { log.append("The app quit while this deploy ran. Check the repo and the release branch by hand.") }
     }
 
-    static func loadSaved() -> [String: DeployJob] {
+    static func loadSaved(kind: String = "deploy") -> [String: DeployJob] {
         let dir = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".claude/overnight/board/deploys")
         let files = ((try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []).filter { $0.pathExtension == "json" }
         var latest: [String: DeployJob] = [:]
         for f in files.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
-            if let d = try? Data(contentsOf: f), let s = try? JSONDecoder().decode(Saved.self, from: d) { latest[s.repo] = DeployJob(saved: s) }
+            if let d = try? Data(contentsOf: f), let s = try? JSONDecoder().decode(Saved.self, from: d), (s.kind ?? "deploy") == kind { latest[s.repo] = DeployJob(saved: s) }
         }
         return latest
     }
 
-    init(repo: String, tag: String, target: String, taskId: String?, steps: [JobStep]) {
+    init(repo: String, tag: String, target: String, taskId: String?, kind: String = "deploy", steps: [JobStep]) {
         let f = DateFormatter(); f.dateFormat = "yyyyMMdd-HHmmss"
-        self.id = "\(f.string(from: Date()))-\(repo)"
-        self.repo = repo; self.tag = tag; self.target = target; self.taskId = taskId; self.steps = steps; self.startedAt = Date()
+        self.id = "\(f.string(from: Date()))-\(kind == "deploy" ? "" : kind + "-")\(repo)"
+        self.repo = repo; self.tag = tag; self.target = target; self.taskId = taskId; self.kind = kind; self.steps = steps; self.startedAt = Date()
     }
 
     var currentStep: JobStep? { steps.first { $0.state == .running } }
@@ -249,7 +255,7 @@ final class DeployJob: ObservableObject, Identifiable {
     func save() {
         let dir = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".claude/overnight/board/deploys")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let s = Saved(id: id, repo: repo, tag: tag, target: target, startedAt: ISO8601DateFormatter().string(from: startedAt), taskId: taskId, state: state, steps: steps, log: Array(log.suffix(200)))
+        let s = Saved(id: id, repo: repo, tag: tag, target: target, startedAt: ISO8601DateFormatter().string(from: startedAt), taskId: taskId, kind: kind, state: state, steps: steps, log: Array(log.suffix(200)))
         let enc = JSONEncoder(); enc.outputFormatting = [.prettyPrinted]
         try? enc.encode(s).write(to: dir.appendingPathComponent("\(id).json"), options: .atomic)
     }
@@ -358,8 +364,8 @@ struct DeploySheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text("Deploy").font(.system(size: 18, weight: .semibold))
-                Text(label).font(.callout).foregroundStyle(Theme.muted).lineLimit(1)
+                Text("Deploy").font(.system(size: Theme.s(18), weight: .semibold))
+                Text(label).font(Theme.callout).foregroundStyle(Theme.muted).lineLimit(1)
                 Spacer()
                 Button("Close") { close() }.buttonStyle(QuietButton(color: Theme.muted))
             }
@@ -398,8 +404,8 @@ struct DeploySheet: View {
                 row("Branch", p.branch == c.base ? c.base : "\(p.branch) (the deploy switches to \(c.base), then back)")
                 row(c.base, p.behind > 0 ? "\(p.behind) new commit(s) on origin; the deploy pulls them first" : "up to date with origin")
                 row("Last tag", p.lastTag ?? "none")
-            }.font(.callout)
-            ForEach(p.problems, id: \.self) { Text("• " + $0).font(.callout).foregroundStyle(Theme.bad) }
+            }.font(Theme.callout)
+            ForEach(p.problems, id: \.self) { Text("• " + $0).font(Theme.callout).foregroundStyle(Theme.bad) }
             if let last = p.lastTag.flatMap(SemVer.init) {
                 HStack {
                     Text("Version").frame(width: 70, alignment: .leading).foregroundStyle(Theme.muted)
@@ -417,7 +423,7 @@ struct DeploySheet: View {
                             ForEach(p.targets, id: \.name) { Text($0.name).tag($0.name) }
                         }.labelsHidden().frame(maxWidth: 280)
                         if let t = p.targets.first(where: { $0.name == m.target }) {
-                            ForEach(t.deployments, id: \.self) { Text($0).font(.system(size: 11, design: .monospaced)).foregroundStyle(Theme.muted) }
+                            ForEach(t.deployments, id: \.self) { Text($0).font(.system(size: Theme.s(11), design: .monospaced)).foregroundStyle(Theme.muted) }
                         }
                     }
                 }
@@ -427,7 +433,7 @@ struct DeploySheet: View {
             let ok = p.ready && !m.target.isEmpty && Safe.tag(tag)
             if ok {
                 Text("This tags \(p.repo) \(c.base) as \(tag), pushes that tag, waits for the pipeline, and releases to \(m.target). The release cannot be stopped once it starts.")
-                    .font(.callout).foregroundStyle(Theme.muted)
+                    .font(Theme.callout).foregroundStyle(Theme.muted)
             }
             HStack {
                 Spacer()
@@ -470,7 +476,7 @@ struct JobView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("\(job.repo) · \(job.tag) → \(job.target)").font(.system(size: 14, weight: .semibold))
+                Text("\(job.repo) · \(job.tag) → \(job.target)").font(.system(size: Theme.s(14), weight: .semibold))
                 Spacer()
                 JobPill(job: job)
             }
@@ -478,8 +484,8 @@ struct JobView: View {
                 ForEach(job.steps) { s in
                     HStack(spacing: 8) {
                         Image(systemName: icon(s.state)).foregroundStyle(color(s.state)).frame(width: 16)
-                        Text(s.name).font(.callout)
-                        if s.noCancel && s.state == .running { Text("cannot be stopped").font(.caption).foregroundStyle(Theme.muted) }
+                        Text(s.name).font(Theme.callout)
+                        if s.noCancel && s.state == .running { Text("cannot be stopped").font(Theme.caption).foregroundStyle(Theme.muted) }
                     }
                 }
             }
@@ -487,7 +493,7 @@ struct JobView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 1) {
                         ForEach(Array(job.log.enumerated()), id: \.offset) { i, l in
-                            Text(l).font(.system(size: 11, design: .monospaced)).textSelection(.enabled).id(i)
+                            Text(l).font(.system(size: Theme.s(11), design: .monospaced)).textSelection(.enabled).id(i)
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -497,9 +503,9 @@ struct JobView: View {
             HStack {
                 if job.state == .running {
                     Button("Stop") { job.cancel() }.buttonStyle(QuietButton(color: Theme.bad)).disabled(!job.canCancel)
-                    if !job.canCancel { Text("This step cannot be stopped. Wait for it to finish.").font(.caption).foregroundStyle(Theme.muted) }
+                    if !job.canCancel { Text("This step cannot be stopped. Wait for it to finish.").font(Theme.caption).foregroundStyle(Theme.muted) }
                 } else {
-                    Text(job.state == .succeeded ? "Done." : "A new try starts from the Deploy sheet, with a new check.").font(.callout).foregroundStyle(Theme.muted)
+                    Text(job.state == .succeeded ? "Done." : "A new try starts from the Deploy sheet, with a new check.").font(Theme.callout).foregroundStyle(Theme.muted)
                     Spacer()
                     Button("New deploy") { store.shownJob = nil }.buttonStyle(QuietButton())
                 }

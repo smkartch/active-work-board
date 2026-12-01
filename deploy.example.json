@@ -43,5 +43,40 @@
     "git",
     "make",
     "gh"
-  ]
+  ],
+  "goLive": {
+    "command": "my-release-request-tool",
+    "versionCommand": "my-release-request-tool --version",
+    "expectedVersion": "1.4.0",
+    "targetPattern": "^production",
+    "targetMap": {
+      "staging": "production"
+    },
+    "priorities": [
+      "low",
+      "normal",
+      "high"
+    ],
+    "answers": [
+      "{repo}",
+      "{tag}",
+      "{target}",
+      "{priorityNumber}",
+      "{taskUrl}",
+      "{notes}",
+      ""
+    ],
+    "finalAnswer": "y",
+    "reviewMarker": "Request:",
+    "check": {
+      "repo": "{repo}",
+      "version": "{tag}",
+      "target": "{target}"
+    },
+    "previewField": "deployments",
+    "failMarkers": [
+      "Invalid choice"
+    ],
+    "timeoutMinutes": 10
+  }
 }

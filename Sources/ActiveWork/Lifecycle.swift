@@ -6,6 +6,7 @@ import SwiftUI
 enum Stage: Equatable {
     case waitingToShip, shipFailed, prOpen, prLinkReady, merged
     case deployed(tag: String, target: String)
+    case liveRequested(tag: String, target: String)
 
     var label: String {
         switch self {
@@ -15,16 +16,17 @@ enum Stage: Equatable {
         case .prLinkReady: return "PR link ready"
         case .merged: return "Merged"
         case .deployed(let tag, let target): return "Deployed \(tag) → \(target)"
+        case .liveRequested(let tag, let target): return "Live requested: \(tag) → \(target)"
         }
     }
     var color: Color {
         switch self {
         case .shipFailed: return Theme.bad
-        case .merged, .deployed: return Theme.ok
+        case .merged, .deployed, .liveRequested: return Theme.ok
         default: return Theme.accent
         }
     }
-    var isDone: Bool { switch self { case .merged, .deployed: return true; default: return false } }
+    var isDone: Bool { switch self { case .merged, .deployed, .liveRequested: return true; default: return false } }
 }
 
 extension Store {
@@ -39,7 +41,12 @@ extension Store {
 
     func stage(_ row: ItemRow) -> Stage? {
         guard row.state == "approved" else { return nil }
-        if let job = deployedJob(for: row) { return .deployed(tag: job.tag, target: job.target) }
+        if let job = deployedJob(for: row) {
+            if let live = goLiveJobs[job.repo], live.state == .succeeded, live.tag == job.tag, live.taskId == nil || live.taskId == row.item.taskId {
+                return .liveRequested(tag: live.tag, target: live.target)
+            }
+            return .deployed(tag: job.tag, target: job.target)
+        }
         if merged.contains(row.id) { return .merged }
         switch row.item.shipStatus {
         case "failed": return .shipFailed

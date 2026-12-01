@@ -4,6 +4,7 @@ import AppKit
 struct ActiveWorkApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var store = Store()
+    @AppStorage(Theme.scaleKey) private var textScale = 1.25
 
     var body: some Scene {
         WindowGroup("Active Work") {
@@ -17,6 +18,10 @@ struct ActiveWorkApp: App {
         .commands {
             CommandGroup(after: .toolbar) {
                 Button("Reload") { store.reload() }.keyboardShortcut("r")
+                Divider()
+                Button("Bigger Text") { textScale = min(2.0, textScale + 0.1) }.keyboardShortcut("=")
+                Button("Smaller Text") { textScale = max(0.8, textScale - 0.1) }.keyboardShortcut("-")
+                Button("Default Text Size") { textScale = 1.25 }.keyboardShortcut("0")
             }
         }
     }
@@ -59,6 +64,19 @@ func runDeployCheck(repo: String?) async {
         print("dry run (minor, \(target)) — nothing runs:")
         for s in steps { print("  [\(s.name)]\(s.noCancel ? " (cannot be stopped)" : "")\n    " + s.command.replacingOccurrences(of: "\n", with: "\n    ")) }
     }
+}
+
+/// `ActiveWork --render-markdown <file>` prints the HTML page for a Markdown file, for tests.
+if let i = CommandLine.arguments.firstIndex(of: "--render-markdown"), CommandLine.arguments.count > i + 1,
+   let md = try? String(contentsOfFile: CommandLine.arguments[i + 1], encoding: .utf8) {
+    print(Markdown.page(Loader.frontMatter(md).1))
+    exit(0)
+}
+
+/// `ActiveWork --print-golive-guard <command>` prints the guard script, for tests.
+if let i = CommandLine.arguments.firstIndex(of: "--print-golive-guard"), CommandLine.arguments.count > i + 1 {
+    print(GoLiveGuard.script(command: CommandLine.arguments[i + 1]))
+    exit(0)
 }
 
 /// `ActiveWork --check-claude` checks that the app can find the claude command and the shell environment.
