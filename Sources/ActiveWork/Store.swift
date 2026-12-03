@@ -137,9 +137,10 @@ final class Store: ObservableObject {
 
     /// Starts Claude in the background, in the refine folder. A run that is still going is reused.
     @discardableResult
-    func startAgent(_ kind: AgentRun.Kind, taskId: String, title: String, prompt: String) -> AgentRun {
+    func startAgent(_ kind: AgentRun.Kind, taskId: String, title: String, prompt: String, extraArgs: [String] = []) -> AgentRun {
         if let r = agentRun(kind, taskId), r.isRunning { return r }
         let r = AgentRun(taskId: taskId, kind: kind, title: title)
+        r.extraArgs = extraArgs
         agentRuns[r.id] = r
         // Tests record the run but never start Claude.
         if dryRunAgents { r.lines.append(AgentLine(kind: .you, text: prompt)); return r }
@@ -167,6 +168,13 @@ final class Store: ObservableObject {
     @discardableResult
     func runNow(_ taskId: String, title: String) -> AgentRun {
         startAgent(.run, taskId: taskId, title: title, prompt: "Run the executor for task \(Board.safeId(taskId)) now.")
+    }
+
+    /// Run daily: the daily skill writes today's edition to board/daily/, and the Daily tab shows it.
+    @discardableResult
+    func runDaily() -> AgentRun {
+        startAgent(.run, taskId: "daily", title: "Daily rundown", prompt: Daily.prompt(),
+                   extraArgs: ["--add-dir", NSHomeDirectory() + "/.claude/overnight"])
     }
 
     /// Refine: a chat with the refiner, inside the app.

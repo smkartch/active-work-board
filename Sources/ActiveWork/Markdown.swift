@@ -135,7 +135,8 @@ enum Markdown {
         }
         text += rest
         var h = esc(text)
-        h = h.replacingOccurrences(of: #"\[([^\]]+)\]\((https?://[^)\s]+)\)"#, with: "<a href=\"$2\">$1</a>", options: .regularExpression)
+        // The link text can hold one level of brackets, as in "[[team] Task name](url)".
+        h = h.replacingOccurrences(of: #"\[((?:[^\[\]]|\[[^\[\]]*\])+)\]\((https?://[^)\s]+)\)"#, with: "<a href=\"$2\">$1</a>", options: .regularExpression)
         h = h.replacingOccurrences(of: #"(?<![\">])(https?://[^\s<]+)"#, with: "<a href=\"$1\">$1</a>", options: .regularExpression)
         h = h.replacingOccurrences(of: #"\*\*([^*]+)\*\*"#, with: "<strong>$1</strong>", options: .regularExpression)
         h = h.replacingOccurrences(of: #"__([^_]+)__"#, with: "<strong>$1</strong>", options: .regularExpression)

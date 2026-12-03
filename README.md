@@ -19,12 +19,16 @@ APP="$HOME/Applications/Active Work.app/Contents/MacOS/ActiveWork"
 "$APP" --check                     # the projects, each task's status, and the Decide order
 "$APP" --check-claude              # can the app find claude and your shell environment?
 "$APP" --check-deploy my-service   # the deploy tools, the targets, and a dry run of the commands
+"$APP" --print-daily-prompt        # the prompt that Run daily sends
+"$APP" --render-daily 2026-12-01.md > page.html   # the newspaper page for an edition
 ```
 
 ## Pages
 
 - **Projects** (⌘1): your work grouped by project, from the ClickUp tree (project → phase → task). Each project shows a progress bar, and each phase shows its tasks with one status each. Tasks with no project are in "Other work". At the top, a "Needs you" strip lists what waits on you.
 - **Decide** (⌘2): one decision at a time, in the middle of the window. Return takes the main action, the other keys are on the buttons, → skips, and Esc goes back. The cards come in a fixed order: work that exists only on this Mac, failed ships, failed runs, results to review, pull requests to create, brief questions, then other messages.
+
+- **Daily** (⌘3): your daily rundown as a newspaper page. **Run daily** runs the `daily` skill in the background, with a log. The run asks no questions and skips the hand-off to the daily review. The first section is the lead story, and the other sections flow in columns. Links open in the browser.
 
 **One click rule:** a click on a task always opens its detail panel. Only the ↗ icon opens ClickUp.
 
@@ -105,6 +109,7 @@ The app reads local files every 5 seconds.
 - `~/.claude/overnight/board/notes/<task id>/` — the note threads, one file for each note. The app writes your notes; each agent writes its own replies.
 - `~/.claude/overnight/board/app-settings.json` — the ship setting of each project, and the Decide cards on hold. Only this app writes it.
 - `~/.claude/overnight/queue.md` and `ready/*.md` — the queue and the briefs.
+- `~/.claude/overnight/board/daily/<date>.md` — one daily edition for each day. Claude writes Markdown with front matter (`headline`, `lede`, `since`, `codeToReview`). The app escapes all of it before it shows the page.
 
 The full format is in "Board data" in `~/.claude/overnight/README.md`.
 
@@ -127,7 +132,7 @@ ACTIVE_WORK_ROOT=/tmp/demo-board ACTIVE_WORK_SNAPSHOT=/tmp/shot.png .build/debug
   - `Project.swift` joins each task from its sources, derives its status, groups the projects, and builds the Decide cards.
   - `Views.swift` (Projects page), `Detail.swift` (detail panel and notes), `Decide.swift` (Decide page).
   - `Actions.swift` holds the decisions, Undo, notes, holds and sessions. `Notes.swift` reads and writes notes and the app settings.
-  - `Deploy.swift` is the deploy pipeline, `Agents.swift` runs Claude in the background, and `Runner.swift` runs shell commands.
+  - `Deploy.swift` is the deploy pipeline, `Agents.swift` runs Claude in the background, `Daily.swift` is the daily run and the newspaper page, and `Runner.swift` runs shell commands.
 - `fixtures/demo-board/` — a made-up board for tests.
 - `Resources/` — the app bundle settings and the icon. `scripts/make-icon.swift` draws the icon.
 - `scripts/build-app.sh` — builds, signs (ad hoc), and installs the app.

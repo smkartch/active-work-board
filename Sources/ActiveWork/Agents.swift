@@ -61,7 +61,8 @@ final class AgentRun: ObservableObject, Identifiable {
             }
             var args = ["-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "auto", "--permission-prompts", "none"]
             args += extraArgs
-            if kind == .chat { args += ["--input-format", "stream-json"] } else { args.append(prompt) }
+            // "--" ends the options: --add-dir takes several folders, and would take the prompt as one more.
+            if kind == .chat { args += ["--input-format", "stream-json"] } else { args += ["--", prompt] }
             let p = StreamingProcess(executable: env.path, arguments: args, cwd: cwd, environment: env.env)
             p.onLine = { [weak self] l in self?.handle(l) }
             p.onExit = { [weak self] code in
@@ -189,6 +190,8 @@ struct AgentTranscript: View {
 struct AgentLogSheet: View {
     @ObservedObject var run: AgentRun
     let close: () -> Void
+    /// The line under the log. Nil gives the executor's text.
+    var footer: String? = nil
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -199,8 +202,8 @@ struct AgentLogSheet: View {
                 Button("Close") { close() }.buttonStyle(PrimaryButton())
             }
             AgentTranscript(run: run)
-            Text("The run keeps going when you close this window. Its result appears in To review.").font(Theme.caption).foregroundStyle(Theme.muted)
-            if run.isRunning {
+            Text(footer ?? "The run keeps going when you close this window. Its result appears in To review.").font(Theme.caption).foregroundStyle(Theme.muted)
+            if run.isRunning && footer == nil {
                 Text("Stop can leave the task marked “taken” and ~/.claude/overnight/executor.lock in place. To recover, delete the lock and set the brief's status back to ready.")
                     .font(Theme.caption).foregroundStyle(Theme.warn)
             }

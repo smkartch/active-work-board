@@ -1,6 +1,6 @@
 import SwiftUI
 
-enum Page: String { case home = "Projects", decide = "Decide" }
+enum Page: String { case home = "Projects", decide = "Decide", daily = "Daily" }
 
 /// View state held in objects, because the command line tools lack the SwiftUI @State macro plugin.
 final class Flag: ObservableObject { @Published var on = false }
@@ -43,6 +43,9 @@ struct ContentView: View {
                     DecideView(cards: cards, leave: { pageRaw = Page.home.rawValue }, openTask: { id in
                         selected = id; pageRaw = Page.home.rawValue
                     })
+                case .daily:
+                    // The newspaper page scrolls itself and uses the full width for its columns.
+                    DailyView()
                 }
             }
             .overlay(alignment: .bottom) { UndoBar() }
@@ -82,6 +85,9 @@ struct ContentView: View {
             PageButton(title: cards.isEmpty ? "Decide" : "Decide · \(cards.count)", selected: page == .decide, hot: !cards.isEmpty) { pageRaw = Page.decide.rawValue }
                 .keyboardShortcut("2", modifiers: .command)
                 .help("One decision at a time (⌘2).")
+            PageButton(title: "Daily", selected: page == .daily) { pageRaw = Page.daily.rawValue }
+                .keyboardShortcut("3", modifiers: .command)
+                .help("Your daily rundown as a newspaper page (⌘3).")
             Spacer(minLength: 12)
             if let run = store.agentRun(.run, "status-sync") {
                 AgentStatusPill(run: run)

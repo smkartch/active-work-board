@@ -90,6 +90,20 @@ if let i = CommandLine.arguments.firstIndex(of: "--render-markdown"), CommandLin
     exit(0)
 }
 
+/// `ActiveWork --render-daily <file>` prints the newspaper page for a daily edition, for tests.
+if let i = CommandLine.arguments.firstIndex(of: "--render-daily"), CommandLine.arguments.count > i + 1,
+   let md = try? String(contentsOfFile: CommandLine.arguments[i + 1], encoding: .utf8) {
+    let name = ((CommandLine.arguments[i + 1] as NSString).lastPathComponent as NSString).deletingPathExtension
+    print(Daily.page(md, stamp: name, written: Date()))
+    exit(0)
+}
+
+/// `ActiveWork --print-daily-prompt` prints the prompt that Run daily sends, for tests.
+if CommandLine.arguments.contains("--print-daily-prompt") {
+    print(Daily.prompt())
+    exit(0)
+}
+
 /// `ActiveWork --print-golive-guard <command>` prints the guard script, for tests.
 if let i = CommandLine.arguments.firstIndex(of: "--print-golive-guard"), CommandLine.arguments.count > i + 1 {
     print(GoLiveGuard.script(command: CommandLine.arguments[i + 1]))
