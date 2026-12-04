@@ -310,6 +310,8 @@ struct DecideCard: Identifiable, Hashable {
     var task: TaskInfo
     var row: ItemRow? = nil
     var question: String? = nil
+    /// The open question's full line in the brief. An answer note records this text, so the card does not come back.
+    var raw: String? = nil
     /// The sentence or two after the question: why it matters, and the refiner's advice.
     var context: String = ""
     var options: [String] = []
@@ -358,10 +360,12 @@ extension Store {
         for t in sorted {
             if let b = t.brief, b.status == "draft", !b.parkedInQueue, agentRun(.chat, t.id)?.isRunning != true {
                 let answered = Set((snapshot.notes[t.id] ?? []).compactMap { $0.question })
-                for q in b.openQuestions where !answered.contains(q) {
+                for q in b.openQuestions {
                     let (text, options) = Store.splitOptions(q)
                     let (head, context) = options.isEmpty ? (text, "") : Store.splitQuestion(text)
-                    out.append((5, DecideCard(key: "q-\(t.id)-\(Store.hash(q))", kind: .question, task: t, question: head, context: context, options: options)))
+                    // Older app versions saved only the short question with the answer, so that also counts.
+                    if answered.contains(q) || answered.contains(head) { continue }
+                    out.append((5, DecideCard(key: "q-\(t.id)-\(Store.hash(q))", kind: .question, task: t, question: head, raw: q, context: context, options: options)))
                 }
             }
             // A draft brief with no open question left still needs the user: it must become ready.
