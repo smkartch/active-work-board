@@ -108,7 +108,7 @@ extension Store {
     func answer(_ card: DecideCard, _ answer: String) {
         guard let q = card.question else { return }
         let t = card.task
-        let full = t.brief?.openQuestions.first { Store.splitOptions($0).0 == q } ?? q
+        let full = card.raw ?? q
         enqueue(card.key, "Answered: \(q)") { [weak self] in
             guard let self else { return }
             do { try self.loader.writeNote(taskId: t.id, text: answer, question: full) } catch {
